@@ -54,7 +54,7 @@ struct PPFavoritesScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -117,7 +117,7 @@ struct PPHistoryScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()

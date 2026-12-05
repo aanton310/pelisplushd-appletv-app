@@ -83,7 +83,7 @@ struct PPMoviesScreen: View {
                     }
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -209,7 +209,7 @@ struct PPSeriesCatalogScreen: View {
                     }
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -258,6 +258,7 @@ struct PPSearchScreen: View {
     @State private var query = ""
     @State private var results: [PPMediaSummary] = []
     @State private var isSearching = false
+    @State private var didSearch = false
     @State private var errorMessage: String?
 
     private let columns = [
@@ -267,6 +268,23 @@ struct PPSearchScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
+                HStack(spacing: 18) {
+                    TextField("Buscar películas, series o anime…", text: $query)
+                        .autocorrectionDisabled(true)
+                        .onSubmit {
+                            Task { await performSearch() }
+                        }
+
+                    Button {
+                        Task { await performSearch() }
+                    } label: {
+                        Label("Buscar", systemImage: "magnifyingglass")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 40)
+
                 if isSearching {
                     VStack(spacing: 16) {
                         ProgressView().scaleEffect(1.4)
@@ -275,24 +293,24 @@ struct PPSearchScreen: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 100)
+                    .padding(.top, 90)
                 } else if let errorMessage {
                     Text(errorMessage)
                         .font(.headline)
                         .foregroundStyle(.red)
                         .padding(.horizontal, 40)
-                } else if results.isEmpty && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                } else if didSearch && results.isEmpty {
                     Text("No se encontraron títulos para «\(query)».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
-                        .padding(.top, 60)
+                        .padding(.top, 50)
                 } else if results.isEmpty {
-                    Text("Busca películas, series o animes por nombre con el control remoto.")
+                    Text("Escribe o dicta un título y presiona «Buscar».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
-                        .padding(.top, 60)
+                        .padding(.top, 50)
                 } else {
                     LazyVGrid(columns: columns, spacing: 44) {
                         ForEach(results) { item in
@@ -307,25 +325,17 @@ struct PPSearchScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 24)
+            .padding(.top, 56)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
-        .searchable(text: $query, prompt: "¿Qué quieres ver hoy?")
-        .onSubmit(of: .search) {
-            Task { await performSearch() }
-        }
-        .onChange(of: query) { _, newValue in
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                results = []
-            }
-        }
     }
 
     private func performSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isSearching = true
+        didSearch = true
         errorMessage = nil
         do {
             let res = try await PPService.shared.search(query: trimmed)

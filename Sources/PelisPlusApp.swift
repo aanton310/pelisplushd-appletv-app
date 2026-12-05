@@ -15,13 +15,7 @@ struct PelisPlusHDApp: App {
 }
 
 struct PPRootTabView: View {
-    @State private var selectedTab = 0
-    @State private var homePath: [PPNavTarget] = []
-    @State private var moviesPath: [PPNavTarget] = []
-    @State private var seriesPath: [PPNavTarget] = []
-    @State private var favoritesPath: [PPNavTarget] = []
-    @State private var historyPath: [PPNavTarget] = []
-    @State private var searchPath: [PPNavTarget] = []
+    @State private var navigationPath: [PPNavTarget] = []
 
     @State private var serverSheetTarget: PPServerSheetTarget?
     @State private var activeStream: PPPlayableStream?
@@ -29,111 +23,60 @@ struct PPRootTabView: View {
     @State private var playbackError: String?
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            NavigationStack(path: $homePath) {
+        NavigationStack(path: $navigationPath) {
+            TabView {
                 PPHomeScreen(
-                    onSelectMedia: { openMedia($0, inTab: 0) },
+                    onSelectMedia: openMedia,
                     onQuickPlaySummary: quickPlayFromSummary,
                     onQuickPlayHistory: quickPlayFromHistory
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Inicio", systemImage: "house.fill")
                 }
-            }
-            .tabItem {
-                Label("Inicio", systemImage: "house.fill")
-            }
-            .tag(0)
 
-            NavigationStack(path: $moviesPath) {
                 PPMoviesScreen(
-                    onSelectMedia: { openMedia($0, inTab: 1) }
+                    onSelectMedia: openMedia
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Películas", systemImage: "film.fill")
                 }
-            }
-            .tabItem {
-                Label("Películas", systemImage: "film.fill")
-            }
-            .tag(1)
 
-            NavigationStack(path: $seriesPath) {
                 PPSeriesCatalogScreen(
-                    onSelectMedia: { openMedia($0, inTab: 2) }
+                    onSelectMedia: openMedia
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Series", systemImage: "tv.fill")
                 }
-            }
-            .tabItem {
-                Label("Series", systemImage: "tv.fill")
-            }
-            .tag(2)
 
-            NavigationStack(path: $favoritesPath) {
                 PPFavoritesScreen(
-                    onSelectMedia: { openMedia($0, inTab: 3) }
+                    onSelectMedia: openMedia
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Favoritos", systemImage: "heart.fill")
                 }
-            }
-            .tabItem {
-                Label("Favoritos", systemImage: "heart.fill")
-            }
-            .tag(3)
 
-            NavigationStack(path: $historyPath) {
                 PPHistoryScreen(
-                    onSelectMedia: { openMedia($0, inTab: 4) },
+                    onSelectMedia: openMedia,
                     onQuickPlayHistory: quickPlayFromHistory
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Historial", systemImage: "clock.arrow.circlepath")
                 }
-            }
-            .tabItem {
-                Label("Historial", systemImage: "clock.arrow.circlepath")
-            }
-            .tag(4)
 
-            NavigationStack(path: $searchPath) {
                 PPSearchScreen(
-                    onSelectMedia: { openMedia($0, inTab: 5) }
+                    onSelectMedia: openMedia
                 )
-                .navigationDestination(for: PPNavTarget.self) { target in
-                    PPDetailScreen(
-                        mediaURL: target.summary.url,
-                        onPlayContext: presentOrAutoPlay,
-                        onLoadAndPlayEpisode: playEpisode
-                    )
+                .tabItem {
+                    Label("Buscar", systemImage: "magnifyingglass")
                 }
             }
-            .tabItem {
-                Label("Buscar", systemImage: "magnifyingglass")
+            .navigationDestination(for: PPNavTarget.self) { target in
+                PPDetailScreen(
+                    mediaURL: target.summary.url,
+                    onPlayContext: presentOrAutoPlay,
+                    onLoadAndPlayEpisode: playEpisode
+                )
             }
-            .tag(5)
         }
         .overlay {
             if isLoadingStream {
@@ -160,17 +103,8 @@ struct PPRootTabView: View {
         }
     }
 
-    private func openMedia(_ summary: PPMediaSummary, inTab tab: Int) {
-        let target = PPNavTarget(summary: summary)
-        switch tab {
-        case 0: homePath.append(target)
-        case 1: moviesPath.append(target)
-        case 2: seriesPath.append(target)
-        case 3: favoritesPath.append(target)
-        case 4: historyPath.append(target)
-        case 5: searchPath.append(target)
-        default: break
-        }
+    private func openMedia(_ summary: PPMediaSummary) {
+        navigationPath.append(PPNavTarget(summary: summary))
     }
 
     private func presentOrAutoPlay(_ context: PPEpisodeContext, showSheetDirectly: Bool) {
@@ -239,7 +173,7 @@ struct PPRootTabView: View {
                         presentOrAutoPlay(ctx, showSheetDirectly: false)
                     } else {
                         isLoadingStream = false
-                        openMedia(summary, inTab: selectedTab)
+                        openMedia(summary)
                     }
                 } catch {
                     isLoadingStream = false
@@ -247,7 +181,7 @@ struct PPRootTabView: View {
                 }
             }
         } else {
-            openMedia(summary, inTab: selectedTab)
+            openMedia(summary)
         }
     }
 
@@ -284,7 +218,7 @@ struct PPRootTabView: View {
                         seasonNumber: nil,
                         episodeNumber: nil
                     )
-                    openMedia(summary, inTab: selectedTab)
+                    openMedia(summary)
                 }
             } catch {
                 isLoadingStream = false

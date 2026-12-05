@@ -14,25 +14,8 @@ struct PPDetailScreen: View {
     @State private var isPreparingMovie = false
     @State private var errorMessage: String?
 
-    private let episodeColumns = [
-        GridItem(.adaptive(minimum: 340, maximum: 440), spacing: 22)
-    ]
-
     var body: some View {
-        ZStack {
-            if let detail {
-                AsyncImage(url: detail.posterURL) { phase in
-                    if case .success(let img) = phase {
-                        img
-                            .resizable()
-                            .scaledToFill()
-                            .ignoresSafeArea()
-                            .blur(radius: 50)
-                            .opacity(0.24)
-                    }
-                }
-            }
-
+        Group {
             if isLoading {
                 VStack(spacing: 16) {
                     ProgressView().scaleEffect(1.4)
@@ -40,26 +23,48 @@ struct PPDetailScreen: View {
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage {
                 VStack(spacing: 18) {
                     Text(errorMessage).font(.headline)
                     Button("Reintentar") { Task { await loadDetail() } }
                         .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 40) {
                         headerSection(detail)
                         if !detail.seasons.isEmpty {
                             seasonsAndEpisodesSection(detail)
                         }
                     }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 24)
-                    .padding(.bottom, 80)
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 44)
                 }
                 .scrollClipDisabled()
             }
+        }
+        .background {
+            ZStack {
+                Color(red: 0.05, green: 0.07, blue: 0.12)
+                if let posterURL = detail?.posterURL {
+                    GeometryReader { geo in
+                        AsyncImage(url: posterURL) { phase in
+                            if case .success(let img) = phase {
+                                img
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: geo.size.width, height: geo.size.height)
+                                    .clipped()
+                                    .blur(radius: 56)
+                                    .opacity(0.32)
+                            }
+                        }
+                    }
+                }
+            }
+            .ignoresSafeArea()
         }
         .task {
             if detail == nil {
@@ -71,7 +76,7 @@ struct PPDetailScreen: View {
     private func headerSection(_ detail: PPTitleDetail) -> some View {
         let isFav = favorites.isFavorite(detail.url)
 
-        return HStack(alignment: .top, spacing: 36) {
+        return HStack(alignment: .top, spacing: 44) {
             AsyncImage(url: detail.posterURL) { phase in
                 switch phase {
                 case .success(let img):
@@ -80,13 +85,13 @@ struct PPDetailScreen: View {
                     Color.white.opacity(0.1)
                 }
             }
-            .frame(width: 260, height: 370)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(radius: 18)
+            .frame(width: 300, height: 430)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .shadow(radius: 20)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text(detail.title)
-                    .font(.title.weight(.bold))
+                    .font(.largeTitle.weight(.bold))
 
                 HStack(spacing: 10) {
                     chip(detail.kind.rawValue)
@@ -191,7 +196,7 @@ struct PPDetailScreen: View {
                     .font(.title3.weight(.bold))
             }
 
-            LazyVGrid(columns: episodeColumns, spacing: 20) {
+            LazyVStack(spacing: 14) {
                 ForEach(currentSeason.episodes) { ep in
                     let watched = history.isEpisodeWatched(seriesURL: detail.url, season: ep.season, episode: ep.episode)
                     Button {
@@ -207,24 +212,31 @@ struct PPDetailScreen: View {
                             )
                         }
                     } label: {
-                        HStack(spacing: 14) {
+                        HStack(spacing: 22) {
                             Text("T\(ep.season) E\(ep.episode)")
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(Color.accentColor)
-                                .frame(width: 96, alignment: .leading)
+                                .frame(width: 110, alignment: .leading)
 
                             Text(ep.title)
-                                .font(.callout.weight(.medium))
+                                .font(.headline)
                                 .lineLimit(1)
 
                             Spacer()
 
+                            Text("HD")
+                                .font(.caption.weight(.bold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(.white.opacity(0.14), in: Capsule())
+
                             Image(systemName: watched ? "checkmark.circle.fill" : "play.circle.fill")
-                                .font(.title3)
+                                .font(.title2)
                                 .foregroundStyle(watched ? .green : .white)
                         }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.card)
                 }
