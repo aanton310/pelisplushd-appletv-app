@@ -19,7 +19,11 @@ struct PPHomeScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 38) {
                 if isLoading && movies.isEmpty && series.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 22) {
+                        Image("PelisPlusLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 68)
                         ProgressView().scaleEffect(1.4)
                         Text("Cargando PelisPlusHD sin publicidad…")
                             .font(.headline)
