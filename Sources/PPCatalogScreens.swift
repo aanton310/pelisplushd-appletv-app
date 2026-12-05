@@ -32,6 +32,8 @@ struct PPMoviesScreen: View {
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
 
                 if isLoading && items.isEmpty {
                     VStack(spacing: 16) {
@@ -158,6 +160,8 @@ struct PPSeriesCatalogScreen: View {
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
 
                 if isLoading && items.isEmpty {
                     VStack(spacing: 16) {
@@ -284,6 +288,7 @@ struct PPSearchScreen: View {
                     .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal, 40)
+                .focusSection()
 
                 if isSearching {
                     VStack(spacing: 16) {

@@ -70,6 +70,7 @@ struct PPRootTabView: View {
                     Label("Buscar", systemImage: "magnifyingglass")
                 }
             }
+            .tabViewStyle(.sidebarAdaptable)
             .navigationDestination(for: PPNavTarget.self) { target in
                 PPDetailScreen(
                     mediaURL: target.summary.url,

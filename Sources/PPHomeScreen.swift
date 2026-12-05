@@ -119,6 +119,7 @@ struct PPHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func shelfSection(title: String, items: [PPMediaSummary], directEpisodePlay: Bool) -> some View {
@@ -147,6 +148,7 @@ struct PPHomeScreen: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func loadHome() async {

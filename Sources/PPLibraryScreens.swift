@@ -94,6 +94,7 @@ struct PPHistoryScreen: View {
                     }
                 }
                 .padding(.horizontal, 40)
+                .focusSection()
 
                 if history.entries.isEmpty {
                     VStack(spacing: 16) {
