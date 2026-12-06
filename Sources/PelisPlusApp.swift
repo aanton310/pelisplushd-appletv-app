@@ -1,5 +1,14 @@
 import SwiftUI
 
+enum PPRootTab: Hashable {
+    case home
+    case movies
+    case series
+    case favorites
+    case history
+    case search
+}
+
 struct PPServerSheetTarget: Identifiable {
     let id = UUID()
     let context: PPEpisodeContext
@@ -21,6 +30,7 @@ struct PelisPlusHDApp: App {
 }
 
 struct PPRootTabView: View {
+    @State private var selectedTab: PPRootTab = .home
     @State private var navigationPath: [PPNavTarget] = []
 
     @State private var serverSheetTarget: PPServerSheetTarget?
@@ -33,12 +43,13 @@ struct PPRootTabView: View {
             ZStack {
                 PPAmbientBackground()
 
-                TabView {
+                TabView(selection: $selectedTab) {
                     PPHomeScreen(
                         onSelectMedia: openMedia,
                         onQuickPlaySummary: quickPlayFromSummary,
                         onQuickPlayHistory: quickPlayFromHistory
                     )
+                    .tag(PPRootTab.home)
                     .tabItem {
                         Label("Inicio", systemImage: "house.fill")
                     }
@@ -46,6 +57,7 @@ struct PPRootTabView: View {
                     PPMoviesScreen(
                         onSelectMedia: openMedia
                     )
+                    .tag(PPRootTab.movies)
                     .tabItem {
                         Label("Películas", systemImage: "film.fill")
                     }
@@ -53,21 +65,26 @@ struct PPRootTabView: View {
                     PPSeriesCatalogScreen(
                         onSelectMedia: openMedia
                     )
+                    .tag(PPRootTab.series)
                     .tabItem {
                         Label("Series", systemImage: "tv.fill")
                     }
 
                     PPFavoritesScreen(
-                        onSelectMedia: openMedia
+                        onSelectMedia: openMedia,
+                        onBrowseCatalog: { selectedTab = .movies }
                     )
+                    .tag(PPRootTab.favorites)
                     .tabItem {
                         Label("Favoritos", systemImage: "heart.fill")
                     }
 
                     PPHistoryScreen(
                         onSelectMedia: openMedia,
-                        onQuickPlayHistory: quickPlayFromHistory
+                        onQuickPlayHistory: quickPlayFromHistory,
+                        onBrowseCatalog: { selectedTab = .movies }
                     )
+                    .tag(PPRootTab.history)
                     .tabItem {
                         Label("Historial", systemImage: "clock.arrow.circlepath")
                     }
@@ -75,11 +92,11 @@ struct PPRootTabView: View {
                     PPSearchScreen(
                         onSelectMedia: openMedia
                     )
+                    .tag(PPRootTab.search)
                     .tabItem {
                         Label("Buscar", systemImage: "magnifyingglass")
                     }
                 }
-                .tabViewStyle(.sidebarAdaptable)
             }
             .navigationDestination(for: PPNavTarget.self) { target in
                 PPDetailScreen(
@@ -119,7 +136,9 @@ struct PPRootTabView: View {
     }
 
     private func openMedia(_ summary: PPMediaSummary) {
-        navigationPath.append(PPNavTarget(summary: summary))
+        let target = PPNavTarget(summary: summary)
+        guard navigationPath.last?.id != target.id else { return }
+        navigationPath.append(target)
     }
 
     private func presentOrAutoPlay(_ context: PPEpisodeContext, showSheetDirectly: Bool) {
@@ -127,6 +146,7 @@ struct PPRootTabView: View {
             serverSheetTarget = PPServerSheetTarget(context: context)
             return
         }
+        guard !isLoadingStream else { return }
         isLoadingStream = true
         Task {
             do {
@@ -152,6 +172,7 @@ struct PPRootTabView: View {
         posterURL: URL?,
         chooseServer: Bool
     ) {
+        guard !isLoadingStream else { return }
         isLoadingStream = true
         Task {
             do {
@@ -173,6 +194,7 @@ struct PPRootTabView: View {
     }
 
     private func quickPlayFromSummary(_ summary: PPMediaSummary) {
+        guard !isLoadingStream else { return }
         if let season = summary.seasonNumber, let episode = summary.episodeNumber {
             isLoadingStream = true
             Task {
@@ -204,6 +226,7 @@ struct PPRootTabView: View {
     }
 
     private func quickPlayFromHistory(_ entry: PPHistoryEntry) {
+        guard !isLoadingStream else { return }
         isLoadingStream = true
         Task {
             do {

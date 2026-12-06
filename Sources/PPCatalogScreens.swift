@@ -24,7 +24,7 @@ private struct PPCatalogGridSection: View {
                     .buttonStyle(.card)
                 }
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 60)
 
             if hasMore {
                 HStack {
@@ -57,6 +57,7 @@ struct PPMoviesScreen: View {
     @State private var hasMore = false
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var activeTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
@@ -72,13 +73,13 @@ struct PPMoviesScreen: View {
                         ForEach(PPMovieFilter.allCases) { filter in
                             Button(filter.rawValue) {
                                 selectedFilter = filter
-                                Task { await reload() }
+                                startReload()
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(selectedFilter == filter ? Color.accentColor : Color.white.opacity(0.16))
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
@@ -124,6 +125,13 @@ struct PPMoviesScreen: View {
         }
     }
 
+    private func startReload() {
+        activeTask?.cancel()
+        activeTask = Task {
+            await reload()
+        }
+    }
+
     private func reload() async {
         isLoading = true
         errorMessage = nil
@@ -131,9 +139,13 @@ struct PPMoviesScreen: View {
         items = []
         do {
             let res = try await PPService.shared.fetchListing(path: selectedFilter.path, page: 1)
+            guard !Task.isCancelled else { return }
             items = res.items
             hasMore = res.hasNextPage
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         isLoading = false
@@ -165,6 +177,7 @@ struct PPSeriesCatalogScreen: View {
     @State private var hasMore = false
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var activeTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
@@ -180,13 +193,13 @@ struct PPSeriesCatalogScreen: View {
                         ForEach(PPSeriesFilter.allCases) { filter in
                             Button(filter.rawValue) {
                                 selectedFilter = filter
-                                Task { await reload() }
+                                startReload()
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(selectedFilter == filter ? Color.accentColor : Color.white.opacity(0.16))
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 12)
                 }
                 .scrollClipDisabled()
@@ -232,6 +245,13 @@ struct PPSeriesCatalogScreen: View {
         }
     }
 
+    private func startReload() {
+        activeTask?.cancel()
+        activeTask = Task {
+            await reload()
+        }
+    }
+
     private func reload() async {
         isLoading = true
         errorMessage = nil
@@ -239,9 +259,13 @@ struct PPSeriesCatalogScreen: View {
         items = []
         do {
             let res = try await PPService.shared.fetchListing(path: selectedFilter.path, page: 1)
+            guard !Task.isCancelled else { return }
             items = res.items
             hasMore = res.hasNextPage
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         isLoading = false
@@ -270,20 +294,27 @@ struct PPSearchScreen: View {
     @State private var query = ""
     @State private var activeQuery = ""
     @State private var results: [PPMediaSummary] = []
+    @State private var selectedKindFilter: PPMediaKind? = nil
     @State private var page = 1
     @State private var hasMore = false
     @State private var isSearching = false
     @State private var didSearch = false
     @State private var errorMessage: String?
+    @State private var activeSearchTask: Task<Void, Never>?
 
     private let quickSuggestions = ["Batman", "Marvel", "Spider-Man", "Dragon Ball", "Terror", "Comedia"]
+
+    private var filteredResults: [PPMediaSummary] {
+        guard let selectedKindFilter else { return results }
+        return results.filter { $0.kind == selectedKindFilter }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 PPSectionHeader(
                     title: "Buscar en PelisPlusHD",
-                    subtitle: results.isEmpty ? nil : "\(results.count) resultados",
+                    subtitle: results.isEmpty ? nil : "\(filteredResults.count) resultados",
                     systemImage: "magnifyingglass"
                 )
 
@@ -291,18 +322,27 @@ struct PPSearchScreen: View {
                     TextField("Buscar películas, series o anime…", text: $query)
                         .autocorrectionDisabled(true)
                         .onSubmit {
-                            Task { await performSearch() }
+                            startSearch()
                         }
 
                     Button {
-                        Task { await performSearch() }
+                        startSearch()
                     } label: {
                         Label("Buscar", systemImage: "magnifyingglass")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if !query.isEmpty || didSearch || !results.isEmpty {
+                        Button {
+                            clearSearch()
+                        } label: {
+                            Label("Limpiar", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .focusSection()
 
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -310,16 +350,43 @@ struct PPSearchScreen: View {
                         ForEach(quickSuggestions, id: \.self) { term in
                             Button(term) {
                                 query = term
-                                Task { await performSearch() }
+                                startSearch()
                             }
                             .buttonStyle(.bordered)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.vertical, 6)
                 }
                 .scrollClipDisabled()
                 .focusSection()
+
+                if !results.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            Button("Todos (\(results.count))") {
+                                selectedKindFilter = nil
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(selectedKindFilter == nil ? Color.accentColor : Color.white.opacity(0.16))
+
+                            ForEach([PPMediaKind.movie, .series, .anime], id: \.self) { kind in
+                                let count = results.filter { $0.kind == kind }.count
+                                if count > 0 {
+                                    Button("\(kind.rawValue) (\(count))") {
+                                        selectedKindFilter = kind
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(selectedKindFilter == kind ? Color.accentColor : Color.white.opacity(0.16))
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 60)
+                        .padding(.vertical, 6)
+                    }
+                    .scrollClipDisabled()
+                    .focusSection()
+                }
 
                 if isSearching && results.isEmpty {
                     VStack(spacing: 16) {
@@ -336,51 +403,87 @@ struct PPSearchScreen: View {
                             .font(.headline)
                             .foregroundStyle(.red)
                         Button("Reintentar") {
-                            Task { await performSearch() }
+                            startSearch()
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 } else if didSearch && results.isEmpty {
                     Text("No se encontraron títulos para «\(activeQuery)».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, 60)
                         .padding(.top, 50)
                 } else if results.isEmpty {
                     Text("Escribe o elige una sugerencia para buscar en el catálogo.")
                         .font(.headline)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 40)
+                        .padding(.horizontal, 60)
                         .padding(.top, 50)
                 } else {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.callout)
                             .foregroundStyle(.red)
-                            .padding(.horizontal, 40)
+                            .padding(.horizontal, 60)
                     }
 
-                    PPCatalogGridSection(
-                        items: results,
-                        hasMore: hasMore,
-                        isLoadingMore: isSearching,
-                        nextPage: page + 1,
-                        onSelectMedia: onSelectMedia,
-                        onLoadMore: { Task { await loadMoreResults() } }
-                    )
+                    if filteredResults.isEmpty, let kind = selectedKindFilter {
+                        Text("No hay resultados de tipo \(kind.rawValue) para «\(activeQuery)».")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 60)
+                            .padding(.top, 30)
+                    } else {
+                        PPCatalogGridSection(
+                            items: filteredResults,
+                            hasMore: hasMore,
+                            isLoadingMore: isSearching,
+                            nextPage: page + 1,
+                            onSelectMedia: onSelectMedia,
+                            onLoadMore: { Task { await loadMoreResults() } }
+                        )
+                    }
                 }
             }
             .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
+        .onChange(of: query) { _, newValue in
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                clearSearch(keepQueryText: true)
+            }
+        }
+    }
+
+    private func startSearch() {
+        activeSearchTask?.cancel()
+        activeSearchTask = Task {
+            await performSearch()
+        }
+    }
+
+    private func clearSearch(keepQueryText: Bool = false) {
+        activeSearchTask?.cancel()
+        if !keepQueryText {
+            query = ""
+        }
+        activeQuery = ""
+        selectedKindFilter = nil
+        page = 1
+        hasMore = false
+        results = []
+        didSearch = false
+        errorMessage = nil
+        isSearching = false
     }
 
     private func performSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         activeQuery = trimmed
+        selectedKindFilter = nil
         page = 1
         hasMore = false
         results = []
@@ -389,9 +492,13 @@ struct PPSearchScreen: View {
         errorMessage = nil
         do {
             let res = try await PPService.shared.search(query: trimmed, page: 1)
+            guard !Task.isCancelled else { return }
             results = res.items
             hasMore = res.hasNextPage
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         isSearching = false

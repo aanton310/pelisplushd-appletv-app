@@ -10,9 +10,19 @@ final class PPFavoritesStore: ObservableObject {
     private let storageKey = "pelisplushd_tv_favorites_v1"
 
     private init() {
+        reloadFromStorage(saveIfDeduplicated: true)
+    }
+
+    func reloadFromStorage(saveIfDeduplicated: Bool = false) {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([PPFavoriteMedia].self, from: data) {
-            items = decoded
+            let deduped = Self.deduplicatedFavorites(decoded)
+            items = deduped
+            if saveIfDeduplicated && deduped.count != decoded.count {
+                save()
+            }
+        } else {
+            items = []
         }
     }
 
@@ -61,6 +71,25 @@ final class PPFavoritesStore: ObservableObject {
         }
         return url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
     }
+
+    private static func deduplicatedFavorites(_ list: [PPFavoriteMedia]) -> [PPFavoriteMedia] {
+        var seen = Set<String>()
+        var result: [PPFavoriteMedia] = []
+        for item in list {
+            let key = normalize(item.url)
+            guard seen.insert(key).inserted else { continue }
+            result.append(PPFavoriteMedia(
+                id: key,
+                title: item.title,
+                year: item.year,
+                kind: item.kind,
+                url: item.url,
+                posterURL: item.posterURL,
+                addedAt: item.addedAt
+            ))
+        }
+        return result
+    }
 }
 
 @MainActor
@@ -72,9 +101,19 @@ final class PPHistoryStore: ObservableObject {
     private let storageKey = "pelisplushd_tv_history_v1"
 
     private init() {
+        reloadFromStorage(saveIfDeduplicated: true)
+    }
+
+    func reloadFromStorage(saveIfDeduplicated: Bool = false) {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([PPHistoryEntry].self, from: data) {
-            entries = decoded
+            let deduped = Self.deduplicatedHistory(decoded)
+            entries = deduped
+            if saveIfDeduplicated && deduped.count != decoded.count {
+                save()
+            }
+        } else {
+            entries = []
         }
     }
 
@@ -143,5 +182,32 @@ final class PPHistoryStore: ObservableObject {
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
+    }
+
+    private static func deduplicatedHistory(_ list: [PPHistoryEntry]) -> [PPHistoryEntry] {
+        var seen = Set<String>()
+        var result: [PPHistoryEntry] = []
+        for entry in list {
+            let baseKey = PPFavoritesStore.normalize(entry.url)
+            let canonicalID: String
+            if let s = entry.season, let e = entry.episode {
+                canonicalID = "\(baseKey)#s\(s)-e\(e)"
+            } else {
+                canonicalID = baseKey
+            }
+            guard seen.insert(canonicalID).inserted else { continue }
+            result.append(PPHistoryEntry(
+                id: canonicalID,
+                title: entry.title,
+                subtitle: entry.subtitle,
+                kind: entry.kind,
+                url: entry.url,
+                posterURL: entry.posterURL,
+                season: entry.season,
+                episode: entry.episode,
+                watchedAt: entry.watchedAt
+            ))
+        }
+        return result
     }
 }

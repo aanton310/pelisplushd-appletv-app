@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PPFavoritesScreen: View {
     let onSelectMedia: (PPMediaSummary) -> Void
+    var onBrowseCatalog: (() -> Void)? = nil
 
     @ObservedObject private var favorites = PPFavoritesStore.shared
 
@@ -28,11 +29,20 @@ struct PPFavoritesScreen: View {
                         Text("Abre cualquier película, serie o anime y presiona «Me gusta» para añadirlo aquí.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        if let onBrowseCatalog {
+                            Button {
+                                onBrowseCatalog()
+                            } label: {
+                                Label("Explorar catálogo", systemImage: "film.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.top, 8)
+                        }
                     }
                     .padding(50)
                     .frame(maxWidth: .infinity)
                     .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.top, 60)
                 } else {
                     LazyVGrid(columns: columns, spacing: 44) {
@@ -56,7 +66,7 @@ struct PPFavoritesScreen: View {
                             .buttonStyle(.card)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 }
             }
             .padding(.top, 46)
@@ -69,6 +79,7 @@ struct PPFavoritesScreen: View {
 struct PPHistoryScreen: View {
     let onSelectMedia: (PPMediaSummary) -> Void
     let onQuickPlayHistory: (PPHistoryEntry) -> Void
+    var onBrowseCatalog: (() -> Void)? = nil
 
     @ObservedObject private var history = PPHistoryStore.shared
     @State private var confirmClear = false
@@ -91,13 +102,14 @@ struct PPHistoryScreen: View {
                     )
 
                     if !history.entries.isEmpty {
-                        Button(role: .destructive) {
+                        Button {
                             confirmClear = true
                         } label: {
                             Label("Limpiar todo", systemImage: "trash")
+                                .foregroundStyle(.red)
                         }
                         .buttonStyle(.bordered)
-                        .padding(.trailing, 40)
+                        .padding(.trailing, 60)
                     }
                 }
                 .focusSection()
@@ -112,11 +124,20 @@ struct PPHistoryScreen: View {
                         Text("Todas las películas y capítulos que reproduzcas aparecerán aquí para reanudarlos al instante.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        if let onBrowseCatalog {
+                            Button {
+                                onBrowseCatalog()
+                            } label: {
+                                Label("Explorar catálogo", systemImage: "film.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.top, 8)
+                        }
                     }
                     .padding(50)
                     .frame(maxWidth: .infinity)
                     .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                     .padding(.top, 60)
                 } else {
                     LazyVStack(spacing: 18) {
@@ -124,7 +145,7 @@ struct PPHistoryScreen: View {
                             historyRow(entry)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, 60)
                 }
             }
             .padding(.top, 46)
@@ -179,6 +200,7 @@ struct PPHistoryScreen: View {
 
                     Image(systemName: "play.circle.fill")
                         .font(.title)
+                        .foregroundStyle(Color.accentColor)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +209,7 @@ struct PPHistoryScreen: View {
 
             Button {
                 let summary = PPMediaSummary(
-                    id: entry.url.absoluteString,
+                    id: PPFavoritesStore.normalize(entry.url),
                     title: entry.title,
                     year: "",
                     rating: "",
@@ -204,10 +226,11 @@ struct PPHistoryScreen: View {
             }
             .buttonStyle(.bordered)
 
-            Button(role: .destructive) {
+            Button {
                 history.remove(entry)
             } label: {
                 Image(systemName: "trash")
+                    .foregroundStyle(.red)
                     .frame(width: 44, height: 60)
             }
             .buttonStyle(.bordered)

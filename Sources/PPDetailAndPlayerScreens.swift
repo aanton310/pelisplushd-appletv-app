@@ -182,7 +182,6 @@ struct PPDetailScreen: View {
                         )
                     }
                     .buttonStyle(.bordered)
-                    .tint(isFav ? .pink : .white)
                 }
                 .padding(.top, 8)
             }
@@ -261,7 +260,7 @@ struct PPDetailScreen: View {
 
                             Image(systemName: watched ? "checkmark.circle.fill" : "play.circle.fill")
                                 .font(.title2)
-                                .foregroundStyle(watched ? .green : .white)
+                                .foregroundStyle(watched ? .green : .primary)
                         }
                         .padding(.horizontal, 28)
                         .padding(.vertical, 18)

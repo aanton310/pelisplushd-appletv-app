@@ -208,7 +208,7 @@ struct PPHomeScreen: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         )
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 60)
         .focusSection()
     }
 
@@ -251,7 +251,7 @@ struct PPHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()
@@ -284,7 +284,7 @@ struct PPHomeScreen: View {
                         .buttonStyle(.card)
                     }
                 }
-                .padding(.horizontal, 40)
+                .padding(.horizontal, 60)
                 .padding(.vertical, 22)
             }
             .scrollClipDisabled()

@@ -174,9 +174,10 @@ final class PPService {
         let year = cleanText(
             firstMatch(#"<span class="fiche-title-year">\(?(\d{4})\)?</span>"#, in: html) ?? ""
         )
-        let rating = cleanText(
+        let ratingRaw = cleanText(
             firstMatch(#"(?s)fiche-stat-rating.*?</i>\s*([^<]+)"#, in: html) ?? ""
         )
+        let rating = Self.sanitizeRating(ratingRaw)
 
         let posterBlock = firstMatch(#"(?s)<div class="fiche-poster">(.*?)</div>"#, in: html) ?? html
         let posterURL = extractBestPosterURL(from: posterBlock, base: finalURL)
@@ -186,7 +187,8 @@ final class PPService {
                 ?? "Sin descripción disponible."
         )
 
-        let genres = allMatches(#"href="[^"]*/generos/[^"]+"[^>]*>(.*?)</a>"#, in: html)
+        let genreRowHTML = firstMatch(#"(?s)<span class="item-meta-label">G[eé]neros:</span>(.*?)</div>"#, in: html) ?? ""
+        let genres = allMatches(#"href="[^"]*/generos/[^"]+"[^>]*>(.*?)</a>"#, in: genreRowHTML)
             .map { cleanText($0[1]) }
             .filter { !$0.isEmpty }
         let uniqueGenres = NSOrderedSet(array: genres).array as? [String] ?? genres
@@ -850,7 +852,8 @@ final class PPService {
                 year = yearMatch[2]
             }
 
-            let rating = cleanText(firstMatch(#"(?s)<div class="rating[^"]*">\s*<span>(.*?)</span>"#, in: body) ?? "")
+            let ratingRaw = cleanText(firstMatch(#"(?s)<div class="rating[^"]*">\s*<span>(.*?)</span>"#, in: body) ?? "")
+            let rating = Self.sanitizeRating(ratingRaw)
             let posterURL = extractBestPosterURL(from: body, base: base)
 
             // Strip #sX-eY fragment for seriesURL when opening detail, while keeping season/episode metadata
@@ -918,6 +921,16 @@ final class PPService {
             s = String(s[..<range.lowerBound])
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func sanitizeRating(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.uppercased() != "N/A",
+              !trimmed.hasPrefix("/") else {
+            return ""
+        }
+        return trimmed.range(of: #"^\d"#, options: .regularExpression) != nil ? trimmed : ""
     }
 
     private func classifyProvider(name: String, url: URL) -> PPVideoProvider {

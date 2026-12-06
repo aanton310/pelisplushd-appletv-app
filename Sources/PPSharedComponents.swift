@@ -59,7 +59,7 @@ struct PPSectionHeader: View {
 
             Spacer()
         }
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 60)
     }
 }
 
@@ -104,22 +104,24 @@ struct PPPosterTile: View {
 
                 HStack(spacing: 6) {
                     badge(summary.kind.rawValue, color: kindColor(summary.kind))
-                    Spacer()
+                    Spacer(minLength: 4)
                     if !summary.rating.isEmpty {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 3) {
                             Image(systemName: "star.fill")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(.yellow)
                             Text(summary.rating)
                                 .font(.caption2.weight(.bold))
+                                .lineLimit(1)
                                 .foregroundStyle(.white)
                         }
-                        .padding(.horizontal, 9)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.black.opacity(0.76), in: Capsule())
                     }
                 }
-                .padding(10)
+                .padding(8)
 
                 if let s = summary.seasonNumber, let e = summary.episodeNumber {
                     VStack {
@@ -173,8 +175,10 @@ struct PPPosterTile: View {
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(.white)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(color, in: Capsule())
     }

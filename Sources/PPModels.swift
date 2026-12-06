@@ -208,7 +208,7 @@ struct PPNavTarget: Identifiable, Hashable {
     let summary: PPMediaSummary
 
     init(summary: PPMediaSummary) {
-        self.id = summary.id
+        self.id = PPFavoritesStore.normalize(summary.url)
         self.summary = summary
     }
 }
