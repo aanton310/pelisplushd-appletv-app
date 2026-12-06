@@ -405,6 +405,13 @@ struct PPServerResolverSheet: View {
                         .buttonStyle(.bordered)
                         .disabled(resolvingID != nil)
                     }
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("Cerrar", systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.bordered)
                 }
 
                 if languages.count > 2 {
