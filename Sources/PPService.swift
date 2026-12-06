@@ -5,6 +5,8 @@ import Foundation
 enum PPServiceError: LocalizedError {
     case invalidURL
     case networkError(String)
+    case humanVerificationRequired(String)
+    case streamUnavailable(String)
     case noPlayableStreamFound
 
     var errorDescription: String? {
@@ -13,9 +15,54 @@ enum PPServiceError: LocalizedError {
             return "Dirección no válida."
         case .networkError(let msg):
             return msg
+        case .humanVerificationRequired(let msg):
+            return msg
+        case .streamUnavailable(let msg):
+            return msg
         case .noPlayableStreamFound:
-            return "No se encontró un servidor compatible sin publicidad (VOE, Vidhide, Streamwish o MediaFire)."
+            return "No se encontró un servidor compatible sin publicidad (Vidhide, Filemoon, MediaFire, Streamwish o VOE)."
         }
+    }
+}
+
+private actor PPDomainCoordinator {
+    private let preferredHosts = ["https://pelisplushd.bz", "https://pelisplushd.biz"]
+    private var activeBaseURL = URL(string: "https://pelisplushd.bz")!
+    private var didProbe = false
+
+    func getActiveBaseURL(using session: URLSession) async -> URL {
+        if didProbe {
+            return activeBaseURL
+        }
+        for host in preferredHosts {
+            guard let candidate = URL(string: host) else { continue }
+            var req = URLRequest(url: candidate)
+            req.httpMethod = "HEAD"
+            req.timeoutInterval = 4
+            if let (_, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               (200...399).contains(http.statusCode) {
+                activeBaseURL = candidate
+                didProbe = true
+                return candidate
+            }
+        }
+        didProbe = true
+        return activeBaseURL
+    }
+
+    func canonicalize(_ url: URL, using session: URLSession) async -> URL {
+        let base = await getActiveBaseURL(using: session)
+        guard let host = url.host?.lowercased(),
+              host.contains("pelisplushd."),
+              let activeHost = base.host,
+              host != activeHost.lowercased(),
+              var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+        comps.scheme = base.scheme ?? "https"
+        comps.host = activeHost
+        return comps.url ?? url
     }
 }
 
@@ -30,10 +77,7 @@ struct PPHomeFeed {
 final class PPService {
     static let shared = PPService()
 
-    // pelisplushd.bz is the live active mirror; pelisplushd.biz is probed optionally first with short timeout fallback.
-    private let preferredHosts = ["https://pelisplushd.bz", "https://pelisplushd.biz"]
-    private(set) var activeBaseURL = URL(string: "https://pelisplushd.bz")!
-    private var didProbeDomain = false
+    private let domainCoordinator = PPDomainCoordinator()
 
     private let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private let session: URLSession
@@ -51,24 +95,11 @@ final class PPService {
     }
 
     private func ensureActiveBaseURL() async -> URL {
-        if didProbeDomain {
-            return activeBaseURL
-        }
-        for host in preferredHosts {
-            guard let candidate = URL(string: host) else { continue }
-            var req = URLRequest(url: candidate)
-            req.httpMethod = "HEAD"
-            req.timeoutInterval = 4
-            if let (_, resp) = try? await session.data(for: req),
-               let http = resp as? HTTPURLResponse,
-               (200...399).contains(http.statusCode) {
-                activeBaseURL = candidate
-                didProbeDomain = true
-                return candidate
-            }
-        }
-        didProbeDomain = true
-        return activeBaseURL
+        await domainCoordinator.getActiveBaseURL(using: session)
+    }
+
+    private func canonicalURL(for url: URL) async -> URL {
+        await domainCoordinator.canonicalize(url, using: session)
     }
 
     // MARK: - Catalog & Home
@@ -110,8 +141,16 @@ final class PPService {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return ([], false) }
         let base = await ensureActiveBaseURL()
-        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
-        guard let url = URL(string: "\(base.absoluteString)/search?s=\(encoded)&page=\(page)") else {
+        var comps = URLComponents(url: base.appendingPathComponent("search"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [
+            URLQueryItem(name: "s", value: trimmed),
+            URLQueryItem(name: "page", value: String(page))
+        ]
+        // Percent-encode '+' explicitly so servers don't decode it as space when user searches literally
+        if let rawQuery = comps?.percentEncodedQuery {
+            comps?.percentEncodedQuery = rawQuery.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let url = comps?.url else {
             throw PPServiceError.invalidURL
         }
         let html = try await fetchHTML(url: url)
@@ -123,7 +162,8 @@ final class PPService {
     // MARK: - Title Detail
 
     func fetchDetail(url: URL) async throws -> PPTitleDetail {
-        let (html, finalURL) = try await fetchHTMLWithResponse(url: url)
+        let targetURL = await canonicalURL(for: url)
+        let (html, finalURL) = try await fetchHTMLWithResponse(url: targetURL)
         let kind = detectKind(for: finalURL)
 
         let title = cleanText(
@@ -243,6 +283,7 @@ final class PPService {
 
         return PPEpisodeContext(
             title: detail.title,
+            seriesTitle: detail.title,
             subtitle: detail.year.isEmpty ? "Película HD" : "Película · \(detail.year)",
             season: nil,
             episode: nil,
@@ -263,7 +304,9 @@ final class PPService {
         seriesURL: URL,
         posterURL: URL?
     ) async throws -> PPEpisodeContext {
-        guard let url = URL(string: "\(endpoint.absoluteString)/\(season)/\(episode)") else {
+        let activeEndpoint = await canonicalURL(for: endpoint)
+        let activeSeriesURL = await canonicalURL(for: seriesURL)
+        guard let url = URL(string: "\(activeEndpoint.absoluteString)/\(season)/\(episode)") else {
             throw PPServiceError.invalidURL
         }
 
@@ -271,7 +314,7 @@ final class PPService {
         req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         req.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue(seriesURL.absoluteString, forHTTPHeaderField: "Referer")
+        req.setValue(activeSeriesURL.absoluteString, forHTTPHeaderField: "Referer")
 
         let (data, resp) = try await session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200...399).contains(http.statusCode) {
@@ -323,11 +366,12 @@ final class PPService {
 
         return PPEpisodeContext(
             title: "\(seriesTitle) · T\(season) E\(episode)",
+            seriesTitle: seriesTitle,
             subtitle: epTitle,
             season: season,
             episode: episode,
-            episodeEndpoint: endpoint,
-            seriesURL: seriesURL,
+            episodeEndpoint: activeEndpoint,
+            seriesURL: activeSeriesURL,
             posterURL: epImage,
             prevEpisode: prevTuple,
             nextEpisode: nextTuple,
@@ -410,23 +454,46 @@ final class PPService {
         return String(bytes: outBytes.prefix(outLength), encoding: .utf8)
     }
 
-    // MARK: - Stream Extraction (VOE, Vidhide/Streamwish/Filemoon Packed JS, MediaFire)
+    // MARK: - Stream Extraction (Vidhide/Filemoon/Streamwish Packed JS, MediaFire, VOE)
 
-    func resolveBestPlayableStream(for context: PPEpisodeContext, preferredLanguage: String = "LAT") async throws -> PPPlayableStream {
+    func resolveBestPlayableStream(
+        for context: PPEpisodeContext,
+        preferredLanguage: String = "LAT",
+        strictLanguage: Bool = false
+    ) async throws -> PPPlayableStream {
         let playable = context.servers.filter { $0.provider.isPlayableOnTV }
-        let prioritized = playable.sorted { lhs, rhs in
-            let lhsLang = lhs.language.uppercased().contains(preferredLanguage) ? 0 : 1
-            let rhsLang = rhs.language.uppercased().contains(preferredLanguage) ? 0 : 1
+        guard !playable.isEmpty else {
+            throw PPServiceError.noPlayableStreamFound
+        }
+
+        let targetLang = preferredLanguage.uppercased()
+        let filteredByLang: [PPVideoServer]
+        if strictLanguage {
+            let matching = playable.filter { $0.language.uppercased().contains(targetLang) }
+            filteredByLang = matching.isEmpty ? playable : matching
+        } else {
+            filteredByLang = playable
+        }
+
+        let prioritized = filteredByLang.sorted { lhs, rhs in
+            let lhsLang = lhs.language.uppercased().contains(targetLang) ? 0 : 1
+            let rhsLang = rhs.language.uppercased().contains(targetLang) ? 0 : 1
             if lhsLang != rhsLang { return lhsLang < rhsLang }
             return priorityRank(lhs.provider) < priorityRank(rhs.provider)
         }
 
+        var errors: [String] = []
         for server in prioritized {
-            if let stream = try? await resolveStream(for: server, context: context) {
-                return stream
+            do {
+                return try await resolveStream(for: server, context: context)
+            } catch {
+                errors.append("\(server.provider.rawValue) (\(server.language)): \(error.localizedDescription)")
             }
         }
-        throw PPServiceError.noPlayableStreamFound
+        if errors.isEmpty {
+            throw PPServiceError.noPlayableStreamFound
+        }
+        throw PPServiceError.streamUnavailable(errors.joined(separator: " · "))
     }
 
     func resolveStream(for server: PPVideoServer, context: PPEpisodeContext) async throws -> PPPlayableStream {
@@ -457,11 +524,15 @@ final class PPService {
             }
         }
 
+        if html.contains("altcha-widget") || html.contains("Confirm you&#039;re human") || html.contains("Confirm you're human") {
+            throw PPServiceError.humanVerificationRequired("VOE requiere verificación humana en navegador y no permite reproducción directa.")
+        }
+
         guard let encodedPayload = firstMatch(#"<script type="application/json">\s*\[\s*"([^"]+)"\s*\]\s*</script>"#, in: html),
               let jsonDict = decodeVOEPayload(encodedPayload),
               let streamStr = (jsonDict["source"] as? String) ?? (jsonDict["direct_access_url"] as? String),
               let streamURL = URL(string: streamStr) else {
-            throw PPServiceError.noPlayableStreamFound
+            throw PPServiceError.streamUnavailable("No se encontró flujo MP4/HLS en VOE.")
         }
 
         let origin = "\(currentURL.scheme ?? "https")://\(currentURL.host ?? "voe.sx")"
@@ -522,21 +593,25 @@ final class PPService {
     private func extractPackedHLS(url: URL, server: PPVideoServer, context: PPEpisodeContext) async throws -> PPPlayableStream {
         let html = try await fetchHTML(url: url, referer: "https://embed69.org/")
 
-        var searchable = html
-        if let unpacked = unpackDeanEdwardsJS(in: html) {
-            searchable = unpacked + "\n" + html
-        }
+        let unpackedBlocks = unpackAllDeanEdwardsJS(in: html)
+        let searchable = unpackedBlocks.isEmpty
+            ? html
+            : (unpackedBlocks.joined(separator: "\n") + "\n" + html)
 
-        // Prefer hls2 / hls4 / master.m3u8 links inside unpacked player script
-        let candidateURLStr = firstMatch(#"(https?://[^\s"'<>\\]+master\.m3u8[^\s"'<>\\]*)"#, in: searchable)
-            ?? firstMatch(#""hls[24]"\s*:\s*"(https?://[^"]+\.m3u8[^"]*)""#, in: searchable)
-            ?? firstMatch(#"file\s*:\s*['"](https?://[^'"]+\.(?:m3u8|mp4)[^'"]*)['"]"#, in: searchable)
-            ?? firstMatch(#"(https?://[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*)"#, in: searchable)
+        // Prefer hls2 / hls4 / master.m3u8 links inside unpacked player script (supporting protocol-relative // URLs)
+        let candidateURLStr = firstMatch(#""hls2"\s*:\s*"((?:https?:)?//[^"]+)"#, in: searchable)
+            ?? firstMatch(#""hls4"\s*:\s*"((?:https?:)?//[^"]+)"#, in: searchable)
+            ?? firstMatch(#"((?:https?:)?//[^\s"'<>\\]+master\.m3u8[^\s"'<>\\]*)"#, in: searchable)
+            ?? firstMatch(#"file\s*:\s*['"]((?:https?:)?//[^'"]+\.(?:m3u8|mp4)[^'"]*)['"]"#, in: searchable)
+            ?? firstMatch(#"((?:https?:)?//[^\s"'<>\\]+\.(?:m3u8|mp4)[^\s"'<>\\]*)"#, in: searchable)
 
         guard let rawURLStr = candidateURLStr,
               let finalStreamStr = resolveURL(decodeEntities(rawURLStr), relativeTo: url)?.absoluteString,
               let streamURL = URL(string: finalStreamStr) else {
-            throw PPServiceError.noPlayableStreamFound
+            if html.contains("main.js") && unpackedBlocks.isEmpty && server.provider == .streamwish {
+                throw PPServiceError.streamUnavailable("Streamwish utiliza un cargador JS protegido incompatible con Apple TV.")
+            }
+            throw PPServiceError.streamUnavailable("No se encontró flujo MP4/HLS en \(server.provider.rawValue).")
         }
 
         let origin = "\(url.scheme ?? "https")://\(url.host ?? "embed")"
@@ -563,47 +638,150 @@ final class PPService {
         )
     }
 
-    private func unpackDeanEdwardsJS(in html: String) -> String? {
-        let pattern = #"(?s)\}\('(.*?)',\s*(\d+),\s*(\d+),\s*'([^']*)'\.split\('\|'\)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-              let pRange = Range(match.range(at: 1), in: html),
-              let aRange = Range(match.range(at: 2), in: html),
-              let cRange = Range(match.range(at: 3), in: html),
-              let kRange = Range(match.range(at: 4), in: html),
-              let radix = Int(html[aRange]),
-              let count = Int(html[cRange]) else {
+    /// Linear character scanner for Dean Edwards p,a,c,k,e,d scripts.
+    /// Avoids Apple ICU regex backtracking stack overflows on multi-kilobyte payloads.
+    private func unpackAllDeanEdwardsJS(in html: String) -> [String] {
+        var results: [String] = []
+        let chars = Array(html)
+        let n = chars.count
+        var searchStart = 0
+
+        while let marker = findSubarray("}('", in: chars, from: searchStart) {
+            let pStart = marker + 3
+            guard let (rawPayload, pEndQuote) = scanSingleQuotedString(in: chars, from: pStart) else {
+                searchStart = pStart
+                continue
+            }
+            var idx = skipWhitespace(in: chars, from: pEndQuote + 1)
+            guard idx < n, chars[idx] == "," else {
+                searchStart = pEndQuote + 1
+                continue
+            }
+            idx = skipWhitespace(in: chars, from: idx + 1)
+            guard let (radix, afterRadix) = readInt(in: chars, from: idx), radix >= 2, radix <= 36 else {
+                searchStart = pEndQuote + 1
+                continue
+            }
+            idx = skipWhitespace(in: chars, from: afterRadix)
+            guard idx < n, chars[idx] == "," else {
+                searchStart = afterRadix
+                continue
+            }
+            idx = skipWhitespace(in: chars, from: idx + 1)
+            guard let (count, afterCount) = readInt(in: chars, from: idx) else {
+                searchStart = afterRadix
+                continue
+            }
+            idx = skipWhitespace(in: chars, from: afterCount)
+            guard idx < n, chars[idx] == "," else {
+                searchStart = afterCount
+                continue
+            }
+            idx = skipWhitespace(in: chars, from: idx + 1)
+            guard idx < n, chars[idx] == "'",
+                  let (dictRaw, dictEndQuote) = scanSingleQuotedString(in: chars, from: idx + 1) else {
+                searchStart = afterCount
+                continue
+            }
+
+            let keywords = dictRaw.components(separatedBy: "|")
+            var dict: [String: String] = [:]
+            dict.reserveCapacity(min(count, keywords.count))
+            for kIdx in 0..<min(count, keywords.count) {
+                let word = keywords[kIdx]
+                if !word.isEmpty {
+                    dict[String(kIdx, radix: radix)] = word
+                }
+            }
+
+            let payload = unescapeJSSingleQuoted(rawPayload)
+            results.append(substitutePackedTokens(in: payload, dictionary: dict))
+            searchStart = dictEndQuote + 1
+        }
+        return results
+    }
+
+    private func substitutePackedTokens(in payload: String, dictionary: [String: String]) -> String {
+        var output = ""
+        output.reserveCapacity(payload.count)
+        var currentToken = ""
+
+        func flushToken() {
+            if !currentToken.isEmpty {
+                output += dictionary[currentToken] ?? currentToken
+                currentToken.removeAll(keepingCapacity: true)
+            }
+        }
+
+        for scalar in payload.unicodeScalars {
+            let v = scalar.value
+            let isAlnum = (v >= 48 && v <= 57) || (v >= 65 && v <= 90) || (v >= 97 && v <= 122)
+            if isAlnum {
+                currentToken.unicodeScalars.append(scalar)
+            } else {
+                flushToken()
+                output.unicodeScalars.append(scalar)
+            }
+        }
+        flushToken()
+        return output
+    }
+
+    private func findSubarray(_ needle: String, in haystack: [Character], from start: Int) -> Int? {
+        let target = Array(needle)
+        guard !target.isEmpty, haystack.count >= target.count, start <= haystack.count - target.count else {
             return nil
         }
-
-        let payload = String(html[pRange])
-        let keywords = String(html[kRange]).components(separatedBy: "|")
-
-        var dict: [String: String] = [:]
-        for idx in 0..<min(count, keywords.count) {
-            let word = keywords[idx]
-            if !word.isEmpty {
-                dict[String(idx, radix: radix)] = word
+        for i in start...(haystack.count - target.count) {
+            var matched = true
+            for j in 0..<target.count where haystack[i + j] != target[j] {
+                matched = false
+                break
             }
+            if matched { return i }
         }
+        return nil
+    }
 
-        guard let wordRegex = try? NSRegularExpression(pattern: #"\b[0-9a-zA-Z]+\b"#) else { return nil }
-        let nsPayload = payload as NSString
-        var output = ""
-        var cursor = 0
-
-        for match in wordRegex.matches(in: payload, range: NSRange(location: 0, length: nsPayload.length)) {
-            if match.range.location > cursor {
-                output += nsPayload.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+    private func scanSingleQuotedString(in chars: [Character], from start: Int) -> (String, Int)? {
+        var idx = start
+        var escaped = false
+        while idx < chars.count {
+            let c = chars[idx]
+            if escaped {
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "'" {
+                return (String(chars[start..<idx]), idx)
             }
-            let token = nsPayload.substring(with: match.range)
-            output += dict[token] ?? token
-            cursor = match.range.location + match.range.length
+            idx += 1
         }
-        if cursor < nsPayload.length {
-            output += nsPayload.substring(from: cursor)
+        return nil
+    }
+
+    private func unescapeJSSingleQuoted(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\'", with: "'")
+            .replacingOccurrences(of: "\\\"", with: "\"")
+            .replacingOccurrences(of: "\\/", with: "/")
+            .replacingOccurrences(of: "\\\\", with: "\\")
+    }
+
+    private func skipWhitespace(in chars: [Character], from start: Int) -> Int {
+        var idx = start
+        while idx < chars.count && (chars[idx] == " " || chars[idx] == "\t" || chars[idx] == "\n" || chars[idx] == "\r") {
+            idx += 1
         }
-        return output
+        return idx
+    }
+
+    private func readInt(in chars: [Character], from start: Int) -> (Int, Int)? {
+        var idx = start
+        while idx < chars.count && chars[idx].isASCII && chars[idx].isNumber {
+            idx += 1
+        }
+        guard idx > start, let value = Int(String(chars[start..<idx])) else { return nil }
+        return (value, idx)
     }
 
     private func extractMediaFire(url: URL, server: PPVideoServer, context: PPEpisodeContext) async throws -> PPPlayableStream {
@@ -698,26 +876,28 @@ final class PPService {
     }
 
     private func extractBestPosterURL(from html: String, base: URL) -> URL? {
+        func upgradeTMDB(_ raw: String) -> String {
+            raw.replacingOccurrences(of: "/t/p/w154/", with: "/t/p/w500/")
+               .replacingOccurrences(of: "/t/p/w300/", with: "/t/p/w500/")
+        }
+
         if let srcset = firstMatch(#"data-srcset="([^"]+)""#, in: html) {
             let candidates = srcset.components(separatedBy: ",")
                 .compactMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: " ").first }
                 .filter { !$0.isEmpty && !$0.hasPrefix("data:") }
             if let first = candidates.first {
-                let upgraded = first.replacingOccurrences(of: "/t/p/w154/", with: "/t/p/w500/")
-                return resolveURL(upgraded, relativeTo: base)
+                return resolveURL(upgradeTMDB(first), relativeTo: base)
             }
         }
 
         if let dataSrc = firstMatch(#"data-src="([^"]+)""#, in: html), !dataSrc.hasPrefix("data:") {
-            let upgraded = dataSrc.replacingOccurrences(of: "/t/p/w154/", with: "/t/p/w500/")
-            return resolveURL(upgraded, relativeTo: base)
+            return resolveURL(upgradeTMDB(dataSrc), relativeTo: base)
         }
 
         for m in allMatches(#"src="([^"]+)""#, in: html) {
             let candidate = m[1]
             if candidate.hasPrefix("data:") || candidate.contains("hover.png") { continue }
-            let upgraded = candidate.replacingOccurrences(of: "/t/p/w154/", with: "/t/p/w500/")
-            return resolveURL(upgraded, relativeTo: base)
+            return resolveURL(upgradeTMDB(candidate), relativeTo: base)
         }
         return nil
     }
@@ -763,11 +943,11 @@ final class PPService {
 
     private func priorityRank(_ provider: PPVideoProvider) -> Int {
         switch provider {
-        case .voe: return 0
-        case .vidhide: return 1
+        case .vidhide: return 0
+        case .filemoon: return 1
         case .mediafire: return 2
         case .streamwish: return 3
-        case .filemoon: return 4
+        case .voe: return 4
         case .other: return 99
         }
     }

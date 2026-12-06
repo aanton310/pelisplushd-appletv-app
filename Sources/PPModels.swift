@@ -82,6 +82,7 @@ struct PPVideoServer: Identifiable, Hashable {
 
 struct PPEpisodeContext: Hashable {
     let title: String
+    let seriesTitle: String
     let subtitle: String
     let season: Int?
     let episode: Int?

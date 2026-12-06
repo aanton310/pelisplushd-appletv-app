@@ -1,5 +1,53 @@
 import SwiftUI
 
+private struct PPCatalogGridSection: View {
+    let items: [PPMediaSummary]
+    let hasMore: Bool
+    let isLoadingMore: Bool
+    let nextPage: Int
+    let onSelectMedia: (PPMediaSummary) -> Void
+    let onLoadMore: () -> Void
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
+    ]
+
+    var body: some View {
+        VStack(spacing: 26) {
+            LazyVGrid(columns: columns, spacing: 44) {
+                ForEach(items) { item in
+                    Button {
+                        onSelectMedia(item)
+                    } label: {
+                        PPPosterTile(summary: item)
+                    }
+                    .buttonStyle(.card)
+                }
+            }
+            .padding(.horizontal, 40)
+
+            if hasMore {
+                HStack {
+                    Spacer()
+                    Button {
+                        onLoadMore()
+                    } label: {
+                        if isLoadingMore {
+                            ProgressView()
+                        } else {
+                            Label("Cargar más (Pág. \(nextPage))", systemImage: "plus.circle.fill")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isLoadingMore)
+                    Spacer()
+                }
+                .padding(.top, 10)
+            }
+        }
+    }
+}
+
 struct PPMoviesScreen: View {
     let onSelectMedia: (PPMediaSummary) -> Void
 
@@ -10,15 +58,17 @@ struct PPMoviesScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
-    ]
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                PPSectionHeader(
+                    title: "Películas · \(selectedFilter.rawValue)",
+                    subtitle: items.isEmpty ? nil : "\(items.count) títulos",
+                    systemImage: "film.fill"
+                )
+
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         ForEach(PPMovieFilter.allCases) { filter in
                             Button(filter.rawValue) {
                                 selectedFilter = filter
@@ -53,39 +103,17 @@ struct PPMoviesScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 100)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 44) {
-                        ForEach(items) { item in
-                            Button {
-                                onSelectMedia(item)
-                            } label: {
-                                PPPosterTile(summary: item)
-                            }
-                            .buttonStyle(.card)
-                        }
-                    }
-                    .padding(.horizontal, 40)
-
-                    if hasMore {
-                        HStack {
-                            Spacer()
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                if isLoading {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isLoading)
-                            Spacer()
-                        }
-                        .padding(.top, 18)
-                    }
+                    PPCatalogGridSection(
+                        items: items,
+                        hasMore: hasMore,
+                        isLoadingMore: isLoading,
+                        nextPage: page + 1,
+                        onSelectMedia: onSelectMedia,
+                        onLoadMore: { Task { await loadMore() } }
+                    )
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -138,15 +166,17 @@ struct PPSeriesCatalogScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
-    ]
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                PPSectionHeader(
+                    title: "Series y Anime · \(selectedFilter.rawValue)",
+                    subtitle: items.isEmpty ? nil : "\(items.count) títulos",
+                    systemImage: "tv.fill"
+                )
+
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         ForEach(PPSeriesFilter.allCases) { filter in
                             Button(filter.rawValue) {
                                 selectedFilter = filter
@@ -181,39 +211,17 @@ struct PPSeriesCatalogScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 100)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 44) {
-                        ForEach(items) { item in
-                            Button {
-                                onSelectMedia(item)
-                            } label: {
-                                PPPosterTile(summary: item)
-                            }
-                            .buttonStyle(.card)
-                        }
-                    }
-                    .padding(.horizontal, 40)
-
-                    if hasMore {
-                        HStack {
-                            Spacer()
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                if isLoading {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isLoading)
-                            Spacer()
-                        }
-                        .padding(.top, 18)
-                    }
+                    PPCatalogGridSection(
+                        items: items,
+                        hasMore: hasMore,
+                        isLoadingMore: isLoading,
+                        nextPage: page + 1,
+                        onSelectMedia: onSelectMedia,
+                        onLoadMore: { Task { await loadMore() } }
+                    )
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -260,18 +268,25 @@ struct PPSearchScreen: View {
     let onSelectMedia: (PPMediaSummary) -> Void
 
     @State private var query = ""
+    @State private var activeQuery = ""
     @State private var results: [PPMediaSummary] = []
+    @State private var page = 1
+    @State private var hasMore = false
     @State private var isSearching = false
     @State private var didSearch = false
     @State private var errorMessage: String?
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
-    ]
+    private let quickSuggestions = ["Batman", "Marvel", "Spider-Man", "Dragon Ball", "Terror", "Comedia"]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                PPSectionHeader(
+                    title: "Buscar en PelisPlusHD",
+                    subtitle: results.isEmpty ? nil : "\(results.count) resultados",
+                    systemImage: "magnifyingglass"
+                )
+
                 HStack(spacing: 18) {
                     TextField("Buscar películas, series o anime…", text: $query)
                         .autocorrectionDisabled(true)
@@ -290,7 +305,23 @@ struct PPSearchScreen: View {
                 .padding(.horizontal, 40)
                 .focusSection()
 
-                if isSearching {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(quickSuggestions, id: \.self) { term in
+                            Button(term) {
+                                query = term
+                                Task { await performSearch() }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.vertical, 6)
+                }
+                .scrollClipDisabled()
+                .focusSection()
+
+                if isSearching && results.isEmpty {
                     VStack(spacing: 16) {
                         ProgressView().scaleEffect(1.4)
                         Text("Buscando en PelisPlusHD…")
@@ -299,38 +330,48 @@ struct PPSearchScreen: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 90)
-                } else if let errorMessage {
-                    Text(errorMessage)
-                        .font(.headline)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 40)
+                } else if let errorMessage, results.isEmpty {
+                    VStack(spacing: 16) {
+                        Text(errorMessage)
+                            .font(.headline)
+                            .foregroundStyle(.red)
+                        Button("Reintentar") {
+                            Task { await performSearch() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.horizontal, 40)
                 } else if didSearch && results.isEmpty {
-                    Text("No se encontraron títulos para «\(query)».")
+                    Text("No se encontraron títulos para «\(activeQuery)».")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
                         .padding(.top, 50)
                 } else if results.isEmpty {
-                    Text("Escribe o dicta un título y presiona «Buscar».")
+                    Text("Escribe o elige una sugerencia para buscar en el catálogo.")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 40)
                         .padding(.top, 50)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 44) {
-                        ForEach(results) { item in
-                            Button {
-                                onSelectMedia(item)
-                            } label: {
-                                PPPosterTile(summary: item)
-                            }
-                            .buttonStyle(.card)
-                        }
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 40)
                     }
-                    .padding(.horizontal, 40)
+
+                    PPCatalogGridSection(
+                        items: results,
+                        hasMore: hasMore,
+                        isLoadingMore: isSearching,
+                        nextPage: page + 1,
+                        onSelectMedia: onSelectMedia,
+                        onLoadMore: { Task { await loadMoreResults() } }
+                    )
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -339,12 +380,34 @@ struct PPSearchScreen: View {
     private func performSearch() async {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        activeQuery = trimmed
+        page = 1
+        hasMore = false
+        results = []
         isSearching = true
         didSearch = true
         errorMessage = nil
         do {
-            let res = try await PPService.shared.search(query: trimmed)
+            let res = try await PPService.shared.search(query: trimmed, page: 1)
             results = res.items
+            hasMore = res.hasNextPage
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isSearching = false
+    }
+
+    private func loadMoreResults() async {
+        guard !isSearching, hasMore, !activeQuery.isEmpty else { return }
+        isSearching = true
+        errorMessage = nil
+        let nextPage = page + 1
+        do {
+            let res = try await PPService.shared.search(query: activeQuery, page: nextPage)
+            let existing = Set(results.map(\.id))
+            results.append(contentsOf: res.items.filter { !existing.contains($0.id) })
+            page = nextPage
+            hasMore = res.hasNextPage
         } catch {
             errorMessage = error.localizedDescription
         }

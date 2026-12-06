@@ -13,6 +13,7 @@ struct PPDetailScreen: View {
     @State private var isLoading = true
     @State private var isPreparingMovie = false
     @State private var errorMessage: String?
+    @State private var actionErrorMessage: String?
 
     var body: some View {
         Group {
@@ -24,7 +25,7 @@ struct PPDetailScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let errorMessage {
+            } else if let errorMessage, detail == nil {
                 VStack(spacing: 18) {
                     Text(errorMessage).font(.headline)
                     Button("Reintentar") { Task { await loadDetail() } }
@@ -33,21 +34,21 @@ struct PPDetailScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 40) {
+                    VStack(alignment: .leading, spacing: 42) {
                         headerSection(detail)
                         if !detail.seasons.isEmpty {
                             seasonsAndEpisodesSection(detail)
                         }
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 44)
+                    .padding(.vertical, 48)
                 }
                 .scrollClipDisabled()
             }
         }
         .background {
             ZStack {
-                Color(red: 0.05, green: 0.07, blue: 0.12)
+                PPAmbientBackground()
                 if let posterURL = detail?.posterURL {
                     GeometryReader { geo in
                         AsyncImage(url: posterURL) { phase in
@@ -58,13 +59,26 @@ struct PPDetailScreen: View {
                                     .frame(width: geo.size.width, height: geo.size.height)
                                     .clipped()
                                     .blur(radius: 56)
-                                    .opacity(0.32)
+                                    .opacity(0.30)
                             }
                         }
                     }
+                    LinearGradient(
+                        colors: [.black.opacity(0.25), .black.opacity(0.75)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
             .ignoresSafeArea()
+        }
+        .alert("No se pudo abrir los servidores", isPresented: Binding(
+            get: { actionErrorMessage != nil },
+            set: { if !$0 { actionErrorMessage = nil } }
+        )) {
+            Button("Aceptar", role: .cancel) {}
+        } message: {
+            Text(actionErrorMessage ?? "")
         }
         .task {
             if detail == nil {
@@ -76,7 +90,7 @@ struct PPDetailScreen: View {
     private func headerSection(_ detail: PPTitleDetail) -> some View {
         let isFav = favorites.isFavorite(detail.url)
 
-        return HStack(alignment: .top, spacing: 44) {
+        return HStack(alignment: .top, spacing: 46) {
             AsyncImage(url: detail.posterURL) { phase in
                 switch phase {
                 case .success(let img):
@@ -85,18 +99,22 @@ struct PPDetailScreen: View {
                     Color.white.opacity(0.1)
                 }
             }
-            .frame(width: 300, height: 430)
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(radius: 20)
+            .frame(width: 310, height: 446)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(.white.opacity(0.2), lineWidth: 1)
+            )
+            .shadow(radius: 24)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 Text(detail.title)
                     .font(.largeTitle.weight(.bold))
 
                 HStack(spacing: 10) {
-                    chip(detail.kind.rawValue)
+                    chip(detail.kind.rawValue, highlight: true)
                     if !detail.year.isEmpty { chip(detail.year) }
-                    if !detail.rating.isEmpty { chip("★ \(detail.rating)") }
+                    if !detail.rating.isEmpty { chip("★ \(detail.rating)", starGold: true) }
                     if !detail.country.isEmpty { chip(detail.country) }
                     if !detail.studio.isEmpty { chip(detail.studio) }
                 }
@@ -104,7 +122,7 @@ struct PPDetailScreen: View {
 
                 if !detail.genres.isEmpty {
                     Text(detail.genres.joined(separator: " · "))
-                        .font(.callout.weight(.medium))
+                        .font(.callout.weight(.semibold))
                         .foregroundStyle(Color.accentColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -112,7 +130,7 @@ struct PPDetailScreen: View {
                 Text(detail.synopsis)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(5)
+                    .lineLimit(6)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 18) {
@@ -166,10 +184,11 @@ struct PPDetailScreen: View {
                     .buttonStyle(.bordered)
                     .tint(isFav ? .pink : .white)
                 }
-                .padding(.top, 6)
+                .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .focusSection()
     }
 
     private func seasonsAndEpisodesSection(_ detail: PPTitleDetail) -> some View {
@@ -191,6 +210,7 @@ struct PPDetailScreen: View {
                     .padding(.vertical, 8)
                 }
                 .scrollClipDisabled()
+                .focusSection()
             } else {
                 Text(currentSeason.title)
                     .font(.title3.weight(.bold))
@@ -224,6 +244,15 @@ struct PPDetailScreen: View {
 
                             Spacer()
 
+                            if watched {
+                                Text("Visto")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.green)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 5)
+                                    .background(.green.opacity(0.16), in: Capsule())
+                            }
+
                             Text("HD")
                                 .font(.caption.weight(.bold))
                                 .padding(.horizontal, 12)
@@ -244,12 +273,16 @@ struct PPDetailScreen: View {
         }
     }
 
-    private func chip(_ text: String) -> some View {
+    private func chip(_ text: String, highlight: Bool = false, starGold: Bool = false) -> some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(starGold ? .yellow : .white)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(.white.opacity(0.14), in: Capsule())
+            .background(
+                highlight ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.14),
+                in: Capsule()
+            )
     }
 
     private func loadDetail() async {
@@ -271,13 +304,14 @@ struct PPDetailScreen: View {
             onPlayContext(ctx, chooseServer)
         } catch {
             isPreparingMovie = false
-            errorMessage = error.localizedDescription
+            actionErrorMessage = error.localizedDescription
         }
     }
 }
 
 struct PPServerResolverSheet: View {
     let context: PPEpisodeContext
+    let initialError: String?
     let onLoadEpisode: (URL, Int, Int, String, URL, URL?, Bool) -> Void
     let onPlayStream: (PPPlayableStream) -> Void
 
@@ -286,6 +320,19 @@ struct PPServerResolverSheet: View {
     @State private var selectedLanguage = "TODOS"
     @State private var resolvingID: String?
     @State private var errorMessage: String?
+
+    init(
+        context: PPEpisodeContext,
+        initialError: String? = nil,
+        onLoadEpisode: @escaping (URL, Int, Int, String, URL, URL?, Bool) -> Void,
+        onPlayStream: @escaping (PPPlayableStream) -> Void
+    ) {
+        self.context = context
+        self.initialError = initialError
+        self.onLoadEpisode = onLoadEpisode
+        self.onPlayStream = onPlayStream
+        _errorMessage = State(initialValue: initialError)
+    }
 
     private var languages: [String] {
         let raw = context.servers.filter { $0.provider.isPlayableOnTV }.map(\.language)
@@ -305,19 +352,36 @@ struct PPServerResolverSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text(context.title)
-                    .font(.title2.weight(.bold))
+                HStack(spacing: 22) {
+                    AsyncImage(url: context.posterURL) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable().scaledToFill()
+                        } else {
+                            Color.white.opacity(0.08)
+                        }
+                    }
+                    .frame(width: 96, height: 138)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Text(context.subtitle)
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(context.title)
+                            .font(.title2.weight(.bold))
+                        Text(context.subtitle)
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 HStack(spacing: 18) {
                     if !filteredServers.isEmpty {
                         Button {
                             Task { await autoPlay() }
                         } label: {
-                            Label("Reproducir HD (Sin anuncios)", systemImage: "play.fill")
+                            if resolvingID == "auto" {
+                                ProgressView()
+                            } else {
+                                Label("Reproducir HD (Sin anuncios)", systemImage: "play.fill")
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(resolvingID != nil)
@@ -325,22 +389,22 @@ struct PPServerResolverSheet: View {
 
                     if let prev = context.prevEpisode, let epEndpoint = context.episodeEndpoint {
                         Button {
-                            dismiss()
-                            onLoadEpisode(epEndpoint, prev.season, prev.episode, context.title, context.seriesURL, context.posterURL, true)
+                            switchEpisode(endpoint: epEndpoint, season: prev.season, episode: prev.episode)
                         } label: {
                             Label("Anterior T\(prev.season) E\(prev.episode)", systemImage: "backward.fill")
                         }
                         .buttonStyle(.bordered)
+                        .disabled(resolvingID != nil)
                     }
 
                     if let next = context.nextEpisode, let epEndpoint = context.episodeEndpoint {
                         Button {
-                            dismiss()
-                            onLoadEpisode(epEndpoint, next.season, next.episode, context.title, context.seriesURL, context.posterURL, true)
+                            switchEpisode(endpoint: epEndpoint, season: next.season, episode: next.episode)
                         } label: {
                             Label("Siguiente T\(next.season) E\(next.episode)", systemImage: "forward.fill")
                         }
                         .buttonStyle(.bordered)
+                        .disabled(resolvingID != nil)
                     }
                 }
 
@@ -360,6 +424,9 @@ struct PPServerResolverSheet: View {
                     Text(errorMessage)
                         .font(.callout)
                         .foregroundStyle(.red)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
                 Text("Servidores compatibles (Apple TV)")
@@ -373,6 +440,14 @@ struct PPServerResolverSheet: View {
                         } label: {
                             HStack {
                                 Label(server.provider.rawValue, systemImage: "play.tv")
+                                if server.provider == .vidhide {
+                                    Text("Recomendado")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.green)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 4)
+                                        .background(.green.opacity(0.18), in: Capsule())
+                                }
                                 Spacer()
                                 if resolvingID == server.id {
                                     ProgressView()
@@ -392,7 +467,7 @@ struct PPServerResolverSheet: View {
                     }
 
                     if filteredServers.isEmpty {
-                        Text("No hay servidores compatibles (VOE, Vidhide, Streamwish o MediaFire) para este idioma.")
+                        Text("No hay servidores compatibles (Vidhide, Filemoon, MediaFire, Streamwish o VOE) para este idioma.")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -401,12 +476,25 @@ struct PPServerResolverSheet: View {
         }
     }
 
+    private func switchEpisode(endpoint: URL, season: Int, episode: Int) {
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(320))
+            onLoadEpisode(endpoint, season, episode, context.seriesTitle, context.seriesURL, context.posterURL, true)
+        }
+    }
+
     private func autoPlay() async {
         resolvingID = "auto"
         errorMessage = nil
-        let preferred = selectedLanguage == "TODOS" ? "LAT" : selectedLanguage
+        let isStrict = selectedLanguage != "TODOS"
+        let preferred = isStrict ? selectedLanguage : "LAT"
         do {
-            let stream = try await PPService.shared.resolveBestPlayableStream(for: context, preferredLanguage: preferred)
+            let stream = try await PPService.shared.resolveBestPlayableStream(
+                for: context,
+                preferredLanguage: preferred,
+                strictLanguage: isStrict
+            )
             dismiss()
             onPlayStream(stream)
         } catch {

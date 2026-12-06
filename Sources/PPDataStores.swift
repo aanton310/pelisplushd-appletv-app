@@ -18,13 +18,13 @@ final class PPFavoritesStore: ObservableObject {
 
     func isFavorite(_ url: URL) -> Bool {
         let key = Self.normalize(url)
-        return items.contains { $0.id == key }
+        return items.contains { Self.normalize($0.url) == key || $0.id == key }
     }
 
     func toggle(detail: PPTitleDetail) -> Bool {
         let key = Self.normalize(detail.url)
-        if items.contains(where: { $0.id == key }) {
-            items.removeAll { $0.id == key }
+        if items.contains(where: { Self.normalize($0.url) == key || $0.id == key }) {
+            items.removeAll { Self.normalize($0.url) == key || $0.id == key }
             save()
             return false
         } else {
@@ -55,7 +55,11 @@ final class PPFavoritesStore: ObservableObject {
     }
 
     nonisolated static func normalize(_ url: URL) -> String {
-        url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let cleanPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        if !cleanPath.isEmpty {
+            return cleanPath
+        }
+        return url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
     }
 }
 
@@ -103,7 +107,13 @@ final class PPHistoryStore: ObservableObject {
             episode: stream.episode,
             watchedAt: Date()
         )
-        entries.removeAll { $0.id == entryID || $0.id == baseKey }
+        entries.removeAll {
+            let existingBase = PPFavoritesStore.normalize($0.url)
+            if let s = stream.season, let e = stream.episode {
+                return ($0.id == entryID) || (existingBase == baseKey && $0.season == s && $0.episode == e) || ($0.id == baseKey)
+            }
+            return ($0.id == entryID) || (existingBase == baseKey && $0.season == nil && $0.episode == nil)
+        }
         entries.insert(entry, at: 0)
         if entries.count > 150 {
             entries = Array(entries.prefix(150))
@@ -112,8 +122,11 @@ final class PPHistoryStore: ObservableObject {
     }
 
     func isEpisodeWatched(seriesURL: URL, season: Int, episode: Int) -> Bool {
-        let id = "\(PPFavoritesStore.normalize(seriesURL))#s\(season)-e\(episode)"
-        return entries.contains { $0.id == id }
+        let baseKey = PPFavoritesStore.normalize(seriesURL)
+        let id = "\(baseKey)#s\(season)-e\(episode)"
+        return entries.contains {
+            $0.id == id || (PPFavoritesStore.normalize($0.url) == baseKey && $0.season == season && $0.episode == episode)
+        }
     }
 
     func remove(_ entry: PPHistoryEntry) {

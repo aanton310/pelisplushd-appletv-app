@@ -3,6 +3,12 @@ import SwiftUI
 struct PPServerSheetTarget: Identifiable {
     let id = UUID()
     let context: PPEpisodeContext
+    let initialError: String?
+
+    init(context: PPEpisodeContext, initialError: String? = nil) {
+        self.context = context
+        self.initialError = initialError
+    }
 }
 
 @main
@@ -24,53 +30,57 @@ struct PPRootTabView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            TabView {
-                PPHomeScreen(
-                    onSelectMedia: openMedia,
-                    onQuickPlaySummary: quickPlayFromSummary,
-                    onQuickPlayHistory: quickPlayFromHistory
-                )
-                .tabItem {
-                    Label("Inicio", systemImage: "house.fill")
-                }
+            ZStack {
+                PPAmbientBackground()
 
-                PPMoviesScreen(
-                    onSelectMedia: openMedia
-                )
-                .tabItem {
-                    Label("Películas", systemImage: "film.fill")
-                }
+                TabView {
+                    PPHomeScreen(
+                        onSelectMedia: openMedia,
+                        onQuickPlaySummary: quickPlayFromSummary,
+                        onQuickPlayHistory: quickPlayFromHistory
+                    )
+                    .tabItem {
+                        Label("Inicio", systemImage: "house.fill")
+                    }
 
-                PPSeriesCatalogScreen(
-                    onSelectMedia: openMedia
-                )
-                .tabItem {
-                    Label("Series", systemImage: "tv.fill")
-                }
+                    PPMoviesScreen(
+                        onSelectMedia: openMedia
+                    )
+                    .tabItem {
+                        Label("Películas", systemImage: "film.fill")
+                    }
 
-                PPFavoritesScreen(
-                    onSelectMedia: openMedia
-                )
-                .tabItem {
-                    Label("Favoritos", systemImage: "heart.fill")
-                }
+                    PPSeriesCatalogScreen(
+                        onSelectMedia: openMedia
+                    )
+                    .tabItem {
+                        Label("Series", systemImage: "tv.fill")
+                    }
 
-                PPHistoryScreen(
-                    onSelectMedia: openMedia,
-                    onQuickPlayHistory: quickPlayFromHistory
-                )
-                .tabItem {
-                    Label("Historial", systemImage: "clock.arrow.circlepath")
-                }
+                    PPFavoritesScreen(
+                        onSelectMedia: openMedia
+                    )
+                    .tabItem {
+                        Label("Favoritos", systemImage: "heart.fill")
+                    }
 
-                PPSearchScreen(
-                    onSelectMedia: openMedia
-                )
-                .tabItem {
-                    Label("Buscar", systemImage: "magnifyingglass")
+                    PPHistoryScreen(
+                        onSelectMedia: openMedia,
+                        onQuickPlayHistory: quickPlayFromHistory
+                    )
+                    .tabItem {
+                        Label("Historial", systemImage: "clock.arrow.circlepath")
+                    }
+
+                    PPSearchScreen(
+                        onSelectMedia: openMedia
+                    )
+                    .tabItem {
+                        Label("Buscar", systemImage: "magnifyingglass")
+                    }
                 }
+                .tabViewStyle(.sidebarAdaptable)
             }
-            .tabViewStyle(.sidebarAdaptable)
             .navigationDestination(for: PPNavTarget.self) { target in
                 PPDetailScreen(
                     mediaURL: target.summary.url,
@@ -87,12 +97,16 @@ struct PPRootTabView: View {
         .sheet(item: $serverSheetTarget) { target in
             PPServerResolverSheet(
                 context: target.context,
+                initialError: target.initialError,
                 onLoadEpisode: playEpisode,
                 onPlayStream: { stream in activeStream = stream }
             )
         }
         .fullScreenCover(item: $activeStream) { stream in
-            PPFullScreenPlayerView(stream: stream)
+            PPFullScreenPlayerView(stream: stream) { failedMessage in
+                activeStream = nil
+                playbackError = failedMessage
+            }
         }
         .alert("No se pudo reproducir", isPresented: Binding(
             get: { playbackError != nil },
@@ -121,7 +135,10 @@ struct PPRootTabView: View {
                 activeStream = stream
             } catch {
                 isLoadingStream = false
-                serverSheetTarget = PPServerSheetTarget(context: context)
+                serverSheetTarget = PPServerSheetTarget(
+                    context: context,
+                    initialError: error.localizedDescription
+                )
             }
         }
     }

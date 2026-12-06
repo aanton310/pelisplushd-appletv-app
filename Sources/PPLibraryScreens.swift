@@ -6,20 +6,22 @@ struct PPFavoritesScreen: View {
     @ObservedObject private var favorites = PPFavoritesStore.shared
 
     private let columns = [
-        GridItem(.adaptive(minimum: 210, maximum: 250), spacing: 36)
+        GridItem(.adaptive(minimum: 220, maximum: 256), spacing: 36)
     ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Favoritos (\(favorites.items.count))")
-                    .font(.title2.weight(.bold))
-                    .padding(.horizontal, 40)
+                PPSectionHeader(
+                    title: "Mis Favoritos",
+                    subtitle: "\(favorites.items.count)",
+                    systemImage: "heart.fill"
+                )
 
                 if favorites.items.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         Image(systemName: "heart.slash")
-                            .font(.system(size: 60))
+                            .font(.system(size: 62))
                             .foregroundStyle(.secondary)
                         Text("Aún no tienes favoritos guardados")
                             .font(.title3.weight(.semibold))
@@ -27,8 +29,11 @@ struct PPFavoritesScreen: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(50)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 110)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 40)
+                    .padding(.top, 60)
                 } else {
                     LazyVGrid(columns: columns, spacing: 44) {
                         ForEach(favorites.items) { fav in
@@ -54,7 +59,7 @@ struct PPFavoritesScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -79,10 +84,11 @@ struct PPHistoryScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 HStack {
-                    Text("Historial (\(history.entries.count))")
-                        .font(.title2.weight(.bold))
-
-                    Spacer()
+                    PPSectionHeader(
+                        title: "Historial de reproducción",
+                        subtitle: "\(history.entries.count)",
+                        systemImage: "clock.arrow.circlepath"
+                    )
 
                     if !history.entries.isEmpty {
                         Button(role: .destructive) {
@@ -91,24 +97,27 @@ struct PPHistoryScreen: View {
                             Label("Limpiar todo", systemImage: "trash")
                         }
                         .buttonStyle(.bordered)
+                        .padding(.trailing, 40)
                     }
                 }
-                .padding(.horizontal, 40)
                 .focusSection()
 
                 if history.entries.isEmpty {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 18) {
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 60))
+                            .font(.system(size: 62))
                             .foregroundStyle(.secondary)
                         Text("Tu historial está vacío")
                             .font(.title3.weight(.semibold))
-                        Text("Todas las películas y capítulos que veas aparecerán aquí para reanudarlos al instante.")
+                        Text("Todas las películas y capítulos que reproduzcas aparecerán aquí para reanudarlos al instante.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(50)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 110)
+                    .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 40)
+                    .padding(.top, 60)
                 } else {
                     LazyVStack(spacing: 18) {
                         ForEach(history.entries) { entry in
@@ -118,7 +127,7 @@ struct PPHistoryScreen: View {
                     .padding(.horizontal, 40)
                 }
             }
-            .padding(.top, 56)
+            .padding(.top, 46)
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
@@ -137,7 +146,7 @@ struct PPHistoryScreen: View {
             Button {
                 onQuickPlayHistory(entry)
             } label: {
-                HStack(spacing: 20) {
+                HStack(spacing: 22) {
                     AsyncImage(url: entry.posterURL) { phase in
                         switch phase {
                         case .success(let img):
@@ -151,14 +160,14 @@ struct PPHistoryScreen: View {
                         }
                     }
                     .frame(width: 96, height: 136)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(entry.title)
                             .font(.headline)
                             .lineLimit(1)
                         Text(entry.subtitle)
-                            .font(.callout)
+                            .font(.callout.weight(.medium))
                             .foregroundStyle(Color.accentColor)
                             .lineLimit(1)
                         Text("Visto \(formatter.localizedString(for: entry.watchedAt, relativeTo: Date()))")
@@ -169,7 +178,7 @@ struct PPHistoryScreen: View {
                     Spacer()
 
                     Image(systemName: "play.circle.fill")
-                        .font(.title2)
+                        .font(.title)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
