@@ -294,15 +294,21 @@ struct PPSearchScreen: View {
     @State private var query = ""
     @State private var activeQuery = ""
     @State private var results: [PPMediaSummary] = []
+    @State private var recentQueries: [String] = []
     @State private var selectedKindFilter: PPMediaKind? = nil
     @State private var page = 1
     @State private var hasMore = false
     @State private var isSearching = false
-    @State private var didSearch = false
+    @State private var isLoadingMore = false
+    @State private var hasExecutedSearch = false
     @State private var errorMessage: String?
     @State private var activeSearchTask: Task<Void, Never>?
 
     private let quickSuggestions = ["Batman", "Marvel", "Spider-Man", "Dragon Ball", "Terror", "Comedia"]
+
+    private var normalizedQuery: String {
+        PPService.normalizeSearchQuery(query)
+    }
 
     private var filteredResults: [PPMediaSummary] {
         guard let selectedKindFilter else { return results }
@@ -312,56 +318,13 @@ struct PPSearchScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                PPSectionHeader(
-                    title: "Buscar en PelisPlusHD",
-                    subtitle: results.isEmpty ? nil : "\(filteredResults.count) resultados",
-                    systemImage: "magnifyingglass"
-                )
-
-                HStack(spacing: 18) {
-                    TextField("Buscar películas, series o anime…", text: $query)
-                        .autocorrectionDisabled(true)
-                        .onSubmit {
-                            startSearch()
-                        }
-
-                    Button {
-                        startSearch()
-                    } label: {
-                        Label("Buscar", systemImage: "magnifyingglass")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    if !query.isEmpty || didSearch || !results.isEmpty {
-                        Button {
-                            clearSearch()
-                        } label: {
-                            Label("Limpiar", systemImage: "xmark.circle")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                .padding(.horizontal, 60)
-                .focusSection()
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(quickSuggestions, id: \.self) { term in
-                            Button(term) {
-                                query = term
-                                startSearch()
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    .padding(.horizontal, 60)
-                    .padding(.vertical, 6)
-                }
-                .scrollClipDisabled()
-                .focusSection()
-
                 if !results.isEmpty {
+                    PPSectionHeader(
+                        title: "Resultados para «\(activeQuery)»",
+                        subtitle: "\(filteredResults.count) resultados",
+                        systemImage: "magnifyingglass"
+                    )
+
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 14) {
                             Button("Todos (\(results.count))") {
@@ -388,10 +351,10 @@ struct PPSearchScreen: View {
                     .focusSection()
                 }
 
-                if isSearching && results.isEmpty {
+                if isSearching || (!normalizedQuery.isEmpty && activeQuery != normalizedQuery && errorMessage == nil) {
                     VStack(spacing: 16) {
                         ProgressView().scaleEffect(1.4)
-                        Text("Buscando en PelisPlusHD…")
+                        Text("Buscando «\(normalizedQuery)» en PelisPlusHD…")
                             .font(.headline)
                             .foregroundStyle(.secondary)
                     }
@@ -403,24 +366,34 @@ struct PPSearchScreen: View {
                             .font(.headline)
                             .foregroundStyle(.red)
                         Button("Reintentar") {
-                            startSearch()
+                            triggerSearch(immediate: true)
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 60)
-                } else if didSearch && results.isEmpty {
-                    Text("No se encontraron títulos para «\(activeQuery)».")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 60)
-                        .padding(.top, 50)
-                } else if results.isEmpty {
-                    Text("Escribe o elige una sugerencia para buscar en el catálogo.")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 60)
-                        .padding(.top, 50)
-                } else {
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 70)
+                } else if normalizedQuery.isEmpty {
+                    suggestionsContent
+                } else if hasExecutedSearch && results.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "magnifyingglass.circle")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.secondary)
+                        Text("No se encontraron títulos para «\(activeQuery)».")
+                            .font(.title3.weight(.semibold))
+                        Text("Prueba con otra palabra clave o selecciona una sugerencia.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            clearSearch()
+                        } label: {
+                            Label("Limpiar búsqueda", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                } else if !results.isEmpty {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.callout)
@@ -438,7 +411,7 @@ struct PPSearchScreen: View {
                         PPCatalogGridSection(
                             items: filteredResults,
                             hasMore: hasMore,
-                            isLoadingMore: isSearching,
+                            isLoadingMore: isLoadingMore,
                             nextPage: page + 1,
                             onSelectMedia: onSelectMedia,
                             onLoadMore: { Task { await loadMoreResults() } }
@@ -446,67 +419,161 @@ struct PPSearchScreen: View {
                     }
                 }
             }
-            .padding(.top, 46)
+            .padding(.top, 24)
             .padding(.bottom, 80)
         }
-        .scrollClipDisabled()
+        .searchable(text: $query, prompt: "Buscar películas, series o anime")
+        .onSubmit(of: .search) {
+            triggerSearch(immediate: true)
+        }
         .onChange(of: query) { _, newValue in
-            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                clearSearch(keepQueryText: true)
-            }
+            handleQueryChanged(newValue)
         }
     }
 
-    private func startSearch() {
+    private var suggestionsContent: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            if !recentQueries.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    PPSectionHeader(title: "Búsquedas recientes", systemImage: "clock.arrow.circlepath")
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(recentQueries, id: \.self) { term in
+                                Button {
+                                    query = term
+                                    triggerSearch(immediate: true)
+                                } label: {
+                                    Label(term, systemImage: "clock.arrow.circlepath")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.white.opacity(0.18))
+                            }
+                        }
+                        .padding(.horizontal, 60)
+                        .padding(.vertical, 8)
+                    }
+                    .scrollClipDisabled()
+                }
+                .focusSection()
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                PPSectionHeader(title: "Sugerencias rápidas (toca para buscar)", systemImage: "sparkles")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(quickSuggestions, id: \.self) { term in
+                            Button(term) {
+                                query = term
+                                triggerSearch(immediate: true)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.white.opacity(0.16))
+                        }
+                    }
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 8)
+                }
+                .scrollClipDisabled()
+            }
+            .focusSection()
+
+            Text("Usa el teclado superior de Apple TV o elige una sugerencia para buscar en el catálogo.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 60)
+        }
+    }
+
+    private func handleQueryChanged(_ newValue: String) {
+        let normalized = PPService.normalizeSearchQuery(newValue)
+        activeSearchTask?.cancel()
+        errorMessage = nil
+
+        if normalized.isEmpty {
+            activeQuery = ""
+            selectedKindFilter = nil
+            results = []
+            page = 1
+            hasMore = false
+            hasExecutedSearch = false
+            isSearching = false
+            isLoadingMore = false
+            return
+        }
+
+        guard normalized.count >= 2 else { return }
+        activeSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            await performSearch(normalized)
+        }
+    }
+
+    private func triggerSearch(immediate: Bool) {
+        let normalized = normalizedQuery
+        guard !normalized.isEmpty else { return }
         activeSearchTask?.cancel()
         activeSearchTask = Task {
-            await performSearch()
+            if !immediate {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            await performSearch(normalized)
         }
     }
 
-    private func clearSearch(keepQueryText: Bool = false) {
+    private func clearSearch() {
         activeSearchTask?.cancel()
-        if !keepQueryText {
-            query = ""
-        }
+        query = ""
         activeQuery = ""
         selectedKindFilter = nil
         page = 1
         hasMore = false
         results = []
-        didSearch = false
+        hasExecutedSearch = false
         errorMessage = nil
         isSearching = false
+        isLoadingMore = false
     }
 
-    private func performSearch() async {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        activeQuery = trimmed
+    private func performSearch(_ normalized: String) async {
         selectedKindFilter = nil
         page = 1
         hasMore = false
         results = []
         isSearching = true
-        didSearch = true
+        isLoadingMore = false
         errorMessage = nil
         do {
-            let res = try await PPService.shared.search(query: trimmed, page: 1)
+            let res = try await PPService.shared.search(query: normalized, page: 1)
             guard !Task.isCancelled else { return }
             results = res.items
+            activeQuery = normalized
+            hasExecutedSearch = true
             hasMore = res.hasNextPage
+            if !res.items.isEmpty {
+                recentQueries.removeAll { $0.caseInsensitiveCompare(normalized) == .orderedSame }
+                recentQueries.insert(normalized, at: 0)
+                if recentQueries.count > 8 {
+                    recentQueries = Array(recentQueries.prefix(8))
+                }
+            }
         } catch is CancellationError {
             return
         } catch {
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
+            activeQuery = normalized
+            hasExecutedSearch = true
         }
         isSearching = false
     }
 
     private func loadMoreResults() async {
-        guard !isSearching, hasMore, !activeQuery.isEmpty else { return }
-        isSearching = true
+        guard !isSearching, !isLoadingMore, hasMore, !activeQuery.isEmpty else { return }
+        isLoadingMore = true
         errorMessage = nil
         let nextPage = page + 1
         do {
@@ -518,6 +585,6 @@ struct PPSearchScreen: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-        isSearching = false
+        isLoadingMore = false
     }
 }

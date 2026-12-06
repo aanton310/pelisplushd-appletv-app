@@ -1,6 +1,13 @@
 import SwiftUI
 
 struct PPDetailScreen: View {
+    private enum PPDetailFocusTarget: Hashable {
+        case play
+        case servers
+        case favorite
+        case synopsisToggle
+    }
+
     let mediaURL: URL
     let onPlayContext: (PPEpisodeContext, Bool) -> Void
     let onLoadAndPlayEpisode: (URL, Int, Int, String, URL, URL?, Bool) -> Void
@@ -12,8 +19,10 @@ struct PPDetailScreen: View {
     @State private var selectedSeasonIndex = 0
     @State private var isLoading = true
     @State private var isPreparingMovie = false
+    @State private var showFullSynopsis = false
     @State private var errorMessage: String?
     @State private var actionErrorMessage: String?
+    @FocusState private var focusedAction: PPDetailFocusTarget?
 
     var body: some View {
         Group {
@@ -41,11 +50,12 @@ struct PPDetailScreen: View {
                         }
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 48)
+                    .padding(.top, 52)
+                    .padding(.bottom, 72)
                 }
-                .scrollClipDisabled()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ZStack {
                 PPAmbientBackground()
@@ -80,10 +90,8 @@ struct PPDetailScreen: View {
         } message: {
             Text(actionErrorMessage ?? "")
         }
-        .task {
-            if detail == nil {
-                await loadDetail()
-            }
+        .task(id: mediaURL.absoluteString) {
+            await loadDetail()
         }
     }
 
@@ -127,11 +135,22 @@ struct PPDetailScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Text(detail.synopsis)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(6)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(detail.synopsis)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(showFullSynopsis ? nil : 7)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if detail.synopsis.count > 260 {
+                        Button(showFullSynopsis ? "Mostrar menos" : "Leer sinopsis completa") {
+                            showFullSynopsis.toggle()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.white.opacity(0.16))
+                        .focused($focusedAction, equals: .synopsisToggle)
+                    }
+                }
 
                 HStack(spacing: 18) {
                     if !detail.playerLinks.isEmpty {
@@ -145,6 +164,7 @@ struct PPDetailScreen: View {
                             }
                         }
                         .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .play)
                         .disabled(isPreparingMovie)
 
                         Button {
@@ -153,6 +173,7 @@ struct PPDetailScreen: View {
                             Label("Idioma / Servidores", systemImage: "captions.bubble")
                         }
                         .buttonStyle(.bordered)
+                        .focused($focusedAction, equals: .servers)
                         .disabled(isPreparingMovie)
                     } else if let firstSeason = detail.seasons.first,
                               let firstEp = firstSeason.episodes.first,
@@ -171,6 +192,7 @@ struct PPDetailScreen: View {
                             Label("Ver T\(firstEp.season) · E\(firstEp.episode)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .play)
                     }
 
                     Button {
@@ -182,6 +204,7 @@ struct PPDetailScreen: View {
                         )
                     }
                     .buttonStyle(.bordered)
+                    .focused($focusedAction, equals: .favorite)
                 }
                 .padding(.top, 8)
             }
@@ -286,13 +309,18 @@ struct PPDetailScreen: View {
 
     private func loadDetail() async {
         isLoading = true
+        showFullSynopsis = false
         errorMessage = nil
         do {
-            detail = try await PPService.shared.fetchDetail(url: mediaURL)
+            let fetched = try await PPService.shared.fetchDetail(url: mediaURL)
+            detail = fetched
+            isLoading = false
+            let hasPlayAction = !fetched.playerLinks.isEmpty || (fetched.seasons.first?.episodes.isEmpty == false && fetched.episodeEndpoint != nil)
+            focusedAction = hasPlayAction ? .play : .favorite
         } catch {
             errorMessage = error.localizedDescription
+            isLoading = false
         }
-        isLoading = false
     }
 
     private func prepareAndPlayMovie(_ detail: PPTitleDetail, chooseServer: Bool) async {

@@ -137,13 +137,35 @@ final class PPService {
         return (items, hasNext)
     }
 
+    static func normalizeSearchQuery(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func search(query: String, page: Int = 1) async throws -> (items: [PPMediaSummary], hasNextPage: Bool) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return ([], false) }
+        let normalized = Self.normalizeSearchQuery(query)
+        guard !normalized.isEmpty else { return ([], false) }
         let base = await ensureActiveBaseURL()
+
+        let primary = try await fetchSearchPage(term: normalized, page: page, base: base)
+        if !primary.items.isEmpty || page > 1 {
+            return primary
+        }
+
+        for candidate in buildSearchFallbackQueries(for: normalized) {
+            try Task.checkCancellation()
+            let fallback = try await fetchSearchPage(term: candidate, page: 1, base: base)
+            if !fallback.items.isEmpty {
+                return fallback
+            }
+        }
+        return ([], false)
+    }
+
+    private func fetchSearchPage(term: String, page: Int, base: URL) async throws -> (items: [PPMediaSummary], hasNextPage: Bool) {
         var comps = URLComponents(url: base.appendingPathComponent("search"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [
-            URLQueryItem(name: "s", value: trimmed),
+            URLQueryItem(name: "s", value: term),
             URLQueryItem(name: "page", value: String(page))
         ]
         // Percent-encode '+' explicitly so servers don't decode it as space when user searches literally
@@ -154,9 +176,44 @@ final class PPService {
             throw PPServiceError.invalidURL
         }
         let html = try await fetchHTML(url: url)
-        let items = parseCards(in: html, base: base)
+        var seen = Set<String>()
+        let items = parseCards(in: html, base: base).filter { seen.insert($0.id).inserted }
         let hasNext = html.contains("page=\(page + 1)")
         return (items, hasNext)
+    }
+
+    private func buildSearchFallbackQueries(for normalized: String) -> [String] {
+        var candidates: [String] = []
+        var seen = Set<String>([normalized.lowercased()])
+
+        func appendCandidate(_ raw: String) {
+            let clean = Self.normalizeSearchQuery(raw)
+            let key = clean.lowercased()
+            guard !clean.isEmpty, clean.count >= 2, !seen.contains(key) else { return }
+            seen.insert(key)
+            candidates.append(clean)
+        }
+
+        let noPunctuation = normalized.replacingOccurrences(
+            of: "[:\\-—–/()\\[\\]¡!¿?'\".,·]+",
+            with: " ",
+            options: .regularExpression
+        )
+        let folded = noPunctuation.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+        appendCandidate(noPunctuation)
+        appendCandidate(folded)
+
+        let strippedSeason = noPunctuation.replacingOccurrences(
+            of: "\\b(temporada|season|parte|part|latino|subtitulado|hd)\\s*\\d*\\b",
+            with: " ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        appendCandidate(strippedSeason)
+
+        if let colonPrefix = normalized.components(separatedBy: ":").first {
+            appendCandidate(colonPrefix)
+        }
+        return candidates
     }
 
     // MARK: - Title Detail
