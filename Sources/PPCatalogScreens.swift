@@ -5,6 +5,7 @@ private struct PPCatalogGridSection: View {
     let hasMore: Bool
     let isLoadingMore: Bool
     let nextPage: Int
+    @FocusState.Binding var focusedItemID: String?
     let onSelectMedia: (PPMediaSummary) -> Void
     let onLoadMore: () -> Void
 
@@ -16,33 +17,43 @@ private struct PPCatalogGridSection: View {
         VStack(spacing: 26) {
             LazyVGrid(columns: columns, spacing: 44) {
                 ForEach(items) { item in
+                    let itemKey = String(describing: item.id)
                     Button {
                         onSelectMedia(item)
                     } label: {
                         PPPosterTile(summary: item)
                     }
                     .buttonStyle(.card)
+                    .id(itemKey)
+                    .focused($focusedItemID, equals: itemKey)
                 }
             }
             .padding(.horizontal, 60)
+            .focusSection()
 
             if hasMore {
                 HStack {
                     Spacer()
                     Button {
+                        guard !isLoadingMore else { return }
                         onLoadMore()
                     } label: {
-                        if isLoadingMore {
-                            ProgressView()
-                        } else {
-                            Label("Cargar más (Pág. \(nextPage))", systemImage: "plus.circle.fill")
+                        HStack(spacing: 12) {
+                            if isLoadingMore {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "plus.circle.fill")
+                            }
+                            Text(isLoadingMore ? "Cargando página \(nextPage)…" : "Cargar más (Pág. \(nextPage))")
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isLoadingMore)
+                    .id("pp_load_more")
+                    .focused($focusedItemID, equals: "pp_load_more")
                     Spacer()
                 }
                 .padding(.top, 10)
+                .focusSection()
             }
         }
     }
@@ -58,8 +69,11 @@ struct PPMoviesScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var activeTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
+    @FocusState private var focusedItemID: String?
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 PPSectionHeader(
@@ -109,6 +123,7 @@ struct PPMoviesScreen: View {
                         hasMore: hasMore,
                         isLoadingMore: isLoading,
                         nextPage: page + 1,
+                        focusedItemID: $focusedItemID,
                         onSelectMedia: onSelectMedia,
                         onLoadMore: { Task { await loadMore() } }
                     )
@@ -118,6 +133,18 @@ struct PPMoviesScreen: View {
             .padding(.bottom, 80)
         }
         .scrollClipDisabled()
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
+        }
         .task {
             if items.isEmpty {
                 await reload()
@@ -158,9 +185,11 @@ struct PPMoviesScreen: View {
         do {
             let res = try await PPService.shared.fetchListing(path: selectedFilter.path, page: nextPage)
             let existing = Set(items.map(\.id))
-            items.append(contentsOf: res.items.filter { !existing.contains($0.id) })
+            let newItems = res.items.filter { !existing.contains($0.id) }
+            items.append(contentsOf: newItems)
             page = nextPage
-            hasMore = res.hasNextPage
+            hasMore = res.hasNextPage && !newItems.isEmpty
+            pendingFocusID = newItems.first.map { String(describing: $0.id) } ?? items.last.map { String(describing: $0.id) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -178,8 +207,11 @@ struct PPSeriesCatalogScreen: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var activeTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
+    @FocusState private var focusedItemID: String?
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 PPSectionHeader(
@@ -413,6 +445,7 @@ struct PPSearchScreen: View {
                             hasMore: hasMore,
                             isLoadingMore: isLoadingMore,
                             nextPage: page + 1,
+                            focusedItemID: $focusedItemID,
                             onSelectMedia: onSelectMedia,
                             onLoadMore: { Task { await loadMoreResults() } }
                         )
@@ -421,6 +454,18 @@ struct PPSearchScreen: View {
             }
             .padding(.top, 24)
             .padding(.bottom, 80)
+        }
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
         }
         .searchable(text: $query, prompt: "Buscar películas, series o anime")
         .onSubmit(of: .search) {
@@ -579,9 +624,11 @@ struct PPSearchScreen: View {
         do {
             let res = try await PPService.shared.search(query: activeQuery, page: nextPage)
             let existing = Set(results.map(\.id))
-            results.append(contentsOf: res.items.filter { !existing.contains($0.id) })
+            let newItems = res.items.filter { !existing.contains($0.id) }
+            results.append(contentsOf: newItems)
             page = nextPage
-            hasMore = res.hasNextPage
+            hasMore = res.hasNextPage && !newItems.isEmpty
+            pendingFocusID = newItems.first.map { String(describing: $0.id) } ?? results.last.map { String(describing: $0.id) }
         } catch {
             errorMessage = error.localizedDescription
         }
