@@ -14,22 +14,29 @@ private struct PPCatalogGridSection: View {
     ]
 
     var body: some View {
+        let rows = stride(from: 0, to: items.count, by: 5).map {
+            Array(items[$0..<min($0 + 5, items.count)])
+        }
         VStack(spacing: 26) {
-            LazyVGrid(columns: columns, spacing: 44) {
-                ForEach(items) { item in
-                    let itemKey = String(describing: item.id)
-                    Button {
-                        onSelectMedia(item)
-                    } label: {
-                        PPPosterTile(summary: item)
+            LazyVStack(alignment: .leading, spacing: 44) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                    HStack(spacing: 36) {
+                        ForEach(rowItems) { item in
+                            let itemKey = String(describing: item.id)
+                            Button {
+                                onSelectMedia(item)
+                            } label: {
+                                PPPosterTile(summary: item)
+                            }
+                            .buttonStyle(.card)
+                            .id(itemKey)
+                            .focused($focusedItemID, equals: itemKey)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.card)
-                    .id(itemKey)
-                    .focused($focusedItemID, equals: itemKey)
                 }
             }
             .padding(.horizontal, 60)
-            .focusSection()
 
             if hasMore {
                 HStack {
@@ -39,20 +46,26 @@ private struct PPCatalogGridSection: View {
                         onLoadMore()
                     } label: {
                         HStack(spacing: 12) {
-                            if isLoadingMore {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "plus.circle.fill")
+                            ZStack {
+                                if isLoadingMore {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "plus.circle.fill")
+                                }
                             }
+                            .frame(width: 28, height: 28)
                             Text(isLoadingMore ? "Cargando página \(nextPage)…" : "Cargar más (Pág. \(nextPage))")
                         }
+                        .frame(minWidth: 460)
                     }
                     .buttonStyle(.borderedProminent)
                     .id("pp_load_more")
                     .focused($focusedItemID, equals: "pp_load_more")
                     Spacer()
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.top, 10)
+                .focusSection()
             }
         }
     }
