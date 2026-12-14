@@ -273,11 +273,7 @@ struct PPHomeScreen: View {
                 LazyHStack(spacing: 28) {
                     ForEach(items) { item in
                         Button {
-                            if directEpisodePlay {
-                                onQuickPlaySummary(item)
-                            } else {
-                                onSelectMedia(item)
-                            }
+                            onSelectMedia(item)
                         } label: {
                             PPPosterTile(summary: item)
                         }

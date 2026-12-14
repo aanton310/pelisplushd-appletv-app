@@ -214,43 +214,27 @@ struct PPNativeVideoController: UIViewControllerRepresentable {
     let stream: PPPlayableStream
     let onPlaybackReady: () -> Void
     let onPlaybackFailed: (String) -> Void
+    let onLoadingNextChanged: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
+            stream: stream,
             onPlaybackReady: onPlaybackReady,
-            onPlaybackFailed: onPlaybackFailed
+            onPlaybackFailed: onPlaybackFailed,
+            onLoadingNextChanged: onLoadingNextChanged
         )
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        let options: [String: Any] = stream.headers.isEmpty
-            ? [:]
-            : ["AVURLAssetHTTPHeaderFieldsKey": stream.headers]
-        let asset = AVURLAsset(url: stream.streamURL, options: options)
-        let item = AVPlayerItem(asset: asset)
-
-        let titleMeta = AVMutableMetadataItem()
-        titleMeta.identifier = .commonIdentifierTitle
-        titleMeta.value = stream.title as NSString
-        titleMeta.extendedLanguageTag = "es"
-
-        let descMeta = AVMutableMetadataItem()
-        descMeta.identifier = .commonIdentifierDescription
-        descMeta.value = stream.subtitle as NSString
-        descMeta.extendedLanguageTag = "es"
-
-        item.externalMetadata = [titleMeta, descMeta]
-
-        let player = AVPlayer(playerItem: item)
-        context.coordinator.observe(item: item)
-        controller.player = player
         controller.showsPlaybackControls = true
-        player.play()
+        context.coordinator.attach(to: controller)
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
+        context.coordinator.updateTransportMenu(on: uiViewController)
+    }
 
     static func dismantleUIViewController(_ uiViewController: AVPlayerViewController, coordinator: Coordinator) {
         coordinator.invalidate()
@@ -259,19 +243,136 @@ struct PPNativeVideoController: UIViewControllerRepresentable {
     }
 
     final class Coordinator {
+        private var currentStream: PPPlayableStream
         private let onPlaybackReady: () -> Void
         private let onPlaybackFailed: (String) -> Void
+        private let onLoadingNextChanged: (Bool) -> Void
+
+        private weak var playerViewController: AVPlayerViewController?
+        private var player: AVPlayer?
         private var statusObserver: NSKeyValueObservation?
         private var failedObserver: NSObjectProtocol?
+        private var endObserver: NSObjectProtocol?
         private var didReportReady = false
         private var didReportFailure = false
+        private var isAdvancing = false
 
-        init(onPlaybackReady: @escaping () -> Void, onPlaybackFailed: @escaping (String) -> Void) {
+        init(
+            stream: PPPlayableStream,
+            onPlaybackReady: @escaping () -> Void,
+            onPlaybackFailed: @escaping (String) -> Void,
+            onLoadingNextChanged: @escaping (Bool) -> Void
+        ) {
+            self.currentStream = stream
             self.onPlaybackReady = onPlaybackReady
             self.onPlaybackFailed = onPlaybackFailed
+            self.onLoadingNextChanged = onLoadingNextChanged
+        }
+
+        func attach(to controller: AVPlayerViewController) {
+            self.playerViewController = controller
+            let item = makePlayerItem(for: currentStream)
+            let avPlayer = AVPlayer(playerItem: item)
+            self.player = avPlayer
+            controller.player = avPlayer
+            observe(item: item)
+            updateTransportMenu(on: controller)
+            avPlayer.play()
+        }
+
+        private func makePlayerItem(for stream: PPPlayableStream) -> AVPlayerItem {
+            let options: [String: Any] = stream.headers.isEmpty
+                ? [:]
+                : ["AVURLAssetHTTPHeaderFieldsKey": stream.headers]
+            let asset = AVURLAsset(url: stream.streamURL, options: options)
+            let item = AVPlayerItem(asset: asset)
+
+            let titleMeta = AVMutableMetadataItem()
+            titleMeta.identifier = .commonIdentifierTitle
+            titleMeta.value = stream.title as NSString
+            titleMeta.extendedLanguageTag = "es"
+
+            let descMeta = AVMutableMetadataItem()
+            descMeta.identifier = .commonIdentifierDescription
+            descMeta.value = stream.subtitle as NSString
+            descMeta.extendedLanguageTag = "es"
+
+            let subMeta = AVMutableMetadataItem()
+            subMeta.identifier = .iTunesMetadataTrackSubTitle
+            subMeta.value = stream.subtitle as NSString
+            subMeta.extendedLanguageTag = "es"
+
+            item.externalMetadata = [titleMeta, descMeta, subMeta]
+            return item
+        }
+
+        private func nextEpisodeTarget() -> (endpoint: URL, season: Int, episode: Int, subtitle: String)? {
+            guard let endpoint = currentStream.episodeEndpoint,
+                  let nextSeason = currentStream.nextSeason,
+                  let nextEp = currentStream.nextEpisode else {
+                return nil
+            }
+            return (endpoint, nextSeason, nextEp, "T\(nextSeason) · E\(nextEp)")
+        }
+
+        func updateTransportMenu(on controller: AVPlayerViewController) {
+            if let next = nextEpisodeTarget() {
+                let action = UIAction(
+                    title: "Siguiente Episodio",
+                    subtitle: next.subtitle,
+                    image: UIImage(systemName: "forward.end.fill")
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        await self?.advanceToNextEpisode()
+                    }
+                }
+                controller.transportBarCustomMenuItems = [action]
+            } else {
+                controller.transportBarCustomMenuItems = []
+            }
+        }
+
+        @MainActor
+        private func advanceToNextEpisode() async {
+            guard !isAdvancing, let target = nextEpisodeTarget() else { return }
+            isAdvancing = true
+            onLoadingNextChanged(true)
+            defer {
+                isAdvancing = false
+                onLoadingNextChanged(false)
+            }
+
+            do {
+                let baseSeriesTitle = currentStream.title.components(separatedBy: " · ").first ?? currentStream.title
+                let context = try await PPService.shared.fetchEpisodeContext(
+                    endpoint: target.endpoint,
+                    season: target.season,
+                    episode: target.episode,
+                    seriesTitle: baseSeriesTitle,
+                    seriesURL: currentStream.seriesURL,
+                    posterURL: currentStream.posterURL
+                )
+                let nextStream = try await PPService.shared.resolveBestPlayableStream(for: context)
+
+                currentStream = nextStream
+                let nextItem = makePlayerItem(for: nextStream)
+                invalidateObservers()
+                observe(item: nextItem)
+                player?.replaceCurrentItem(with: nextItem)
+                player?.play()
+
+                if let controller = playerViewController {
+                    updateTransportMenu(on: controller)
+                }
+                PPHistoryStore.shared.record(stream: nextStream)
+            } catch {
+                onPlaybackFailed("No se pudo cargar el siguiente episodio: \(error.localizedDescription)")
+            }
         }
 
         func observe(item: AVPlayerItem) {
+            didReportReady = false
+            didReportFailure = false
             statusObserver = item.observe(\.status, options: [.new]) { [weak self] observedItem, _ in
                 guard let self else { return }
                 switch observedItem.status {
@@ -299,6 +400,16 @@ struct PPNativeVideoController: UIViewControllerRepresentable {
                 let nsError = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
                 self.emitFailure(for: item, fallbackError: nsError)
             }
+
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    await self?.advanceToNextEpisode()
+                }
+            }
         }
 
         private func emitFailure(for item: AVPlayerItem, fallbackError: NSError? = nil) {
@@ -319,13 +430,21 @@ struct PPNativeVideoController: UIViewControllerRepresentable {
             }
         }
 
-        func invalidate() {
+        private func invalidateObservers() {
             statusObserver?.invalidate()
             statusObserver = nil
             if let failedObserver {
                 NotificationCenter.default.removeObserver(failedObserver)
                 self.failedObserver = nil
             }
+            if let endObserver {
+                NotificationCenter.default.removeObserver(endObserver)
+                self.endObserver = nil
+            }
+        }
+
+        func invalidate() {
+            invalidateObservers()
         }
 
         deinit {
@@ -338,16 +457,27 @@ struct PPFullScreenPlayerView: View {
     let stream: PPPlayableStream
     let onPlaybackFailed: (String) -> Void
 
+    @State private var isLoadingNext = false
+
     var body: some View {
-        PPNativeVideoController(
-            stream: stream,
-            onPlaybackReady: {
-                PPHistoryStore.shared.record(stream: stream)
-            },
-            onPlaybackFailed: { message in
-                onPlaybackFailed(message)
+        ZStack {
+            PPNativeVideoController(
+                stream: stream,
+                onPlaybackReady: {
+                    PPHistoryStore.shared.record(stream: stream)
+                },
+                onPlaybackFailed: { message in
+                    onPlaybackFailed(message)
+                },
+                onLoadingNextChanged: { loading in
+                    isLoadingNext = loading
+                }
+            )
+            .ignoresSafeArea()
+
+            if isLoadingNext {
+                PPLoadingOverlay(message: "Cargando siguiente episodio…")
             }
-        )
-        .ignoresSafeArea()
+        }
     }
 }
