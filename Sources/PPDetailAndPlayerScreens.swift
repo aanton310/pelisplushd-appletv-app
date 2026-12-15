@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PPDetailScreen: View {
     private enum PPDetailFocusTarget: Hashable {
+        case resume
         case play
         case servers
         case favorite
@@ -9,6 +10,7 @@ struct PPDetailScreen: View {
     }
 
     let mediaURL: URL
+    var isPlayerPresented: Bool = false
     let onPlayContext: (PPEpisodeContext, Bool) -> Void
     let onLoadAndPlayEpisode: (URL, Int, Int, String, URL, URL?, Bool) -> Void
 
@@ -93,6 +95,41 @@ struct PPDetailScreen: View {
         .task(id: mediaURL.absoluteString) {
             await loadDetail()
         }
+        .onChange(of: isPlayerPresented) { _, presented in
+            if !presented {
+                restoreDefaultFocus()
+            }
+        }
+        .onAppear {
+            if detail != nil && !isPlayerPresented && focusedAction == nil {
+                restoreDefaultFocus()
+            }
+        }
+    }
+
+    private func restoreDefaultFocus() {
+        guard let detail else { return }
+        let target: PPDetailFocusTarget = resumeEpisodeMatch(in: detail) != nil
+            ? .resume
+            : ((!detail.playerLinks.isEmpty || (detail.seasons.first?.episodes.isEmpty == false && detail.episodeEndpoint != nil)) ? .play : .favorite)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if focusedAction == nil {
+                focusedAction = target
+            }
+        }
+    }
+
+    private func resumeEpisodeMatch(in detail: PPTitleDetail) -> PPEpisodeLink? {
+        guard let entry = history.entries.first(where: { $0.url == detail.url }),
+              let s = entry.season, let e = entry.episode else {
+            return nil
+        }
+        for season in detail.seasons {
+            if let ep = season.episodes.first(where: { $0.season == s && $0.episode == e }) {
+                return ep
+            }
+        }
+        return nil
     }
 
     private func headerSection(_ detail: PPTitleDetail) -> some View {
@@ -178,6 +215,24 @@ struct PPDetailScreen: View {
                     } else if let firstSeason = detail.seasons.first,
                               let firstEp = firstSeason.episodes.first,
                               let epEndpoint = detail.episodeEndpoint {
+                        if let resumeEp = resumeEpisodeMatch(in: detail) {
+                            Button {
+                                onLoadAndPlayEpisode(
+                                    epEndpoint,
+                                    resumeEp.season,
+                                    resumeEp.episode,
+                                    detail.title,
+                                    detail.url,
+                                    detail.posterURL,
+                                    false
+                                )
+                            } label: {
+                                Label("Continuar T\(resumeEp.season) · E\(resumeEp.episode)", systemImage: "play.circle.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .focused($focusedAction, equals: .resume)
+                        }
+
                         Button {
                             onLoadAndPlayEpisode(
                                 epEndpoint,
@@ -192,6 +247,7 @@ struct PPDetailScreen: View {
                             Label("Ver T\(firstEp.season) · E\(firstEp.episode)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(resumeEpisodeMatch(in: detail) == nil ? Color.accentColor : Color.white.opacity(0.18))
                         .focused($focusedAction, equals: .play)
                     }
 

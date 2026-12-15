@@ -21,7 +21,7 @@ struct PPHomeScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 40) {
+            VStack(alignment: .leading, spacing: 40) {
                 if isLoading && movies.isEmpty && series.isEmpty {
                     VStack(spacing: 22) {
                         Image("PelisPlusLogo")
@@ -230,7 +230,7 @@ struct PPHomeScreen: View {
             )
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 28) {
+                HStack(spacing: 28) {
                     ForEach(history.entries.prefix(12)) { entry in
                         let summary = PPMediaSummary(
                             id: entry.id,
@@ -244,11 +244,18 @@ struct PPHomeScreen: View {
                             episodeNumber: entry.episode
                         )
                         Button {
-                            onQuickPlayHistory(entry)
+                            onSelectMedia(summary)
                         } label: {
                             PPPosterTile(summary: summary)
                         }
                         .buttonStyle(.card)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                history.remove(entry)
+                            } label: {
+                                Label("Quitar de Continuar viendo", systemImage: "trash")
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 60)

@@ -101,6 +101,7 @@ struct PPRootTabView: View {
             .navigationDestination(for: PPNavTarget.self) { target in
                 PPDetailScreen(
                     mediaURL: target.summary.url,
+                    isPlayerPresented: activeStream != nil,
                     onPlayContext: presentOrAutoPlay,
                     onLoadAndPlayEpisode: playEpisode
                 )

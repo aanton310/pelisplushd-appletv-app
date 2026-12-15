@@ -457,6 +457,7 @@ struct PPFullScreenPlayerView: View {
     let stream: PPPlayableStream
     let onPlaybackFailed: (String) -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @State private var isLoadingNext = false
 
     var body: some View {
@@ -478,6 +479,9 @@ struct PPFullScreenPlayerView: View {
             if isLoadingNext {
                 PPLoadingOverlay(message: "Cargando siguiente episodio…")
             }
+        }
+        .onExitCommand {
+            dismiss()
         }
     }
 }
